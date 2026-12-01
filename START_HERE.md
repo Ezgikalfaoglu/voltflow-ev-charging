@@ -2,11 +2,11 @@
 
 This guide is for **Türkan Eda Uluçay** on **Windows**. It assumes you have never used Git, Node or a terminal for a project like this. Follow it from top to bottom. Do not skip steps. If something does not work, go to section 10 and send Ezgi the message from there.
 
-Your branch: `dev/turkan-eda-ulucay`. Your area: charging simulation, dashboards, charger and reservation administration, usage statistics.
+Your branch: `dev/turkan-eda-ulucay`. Your area: station, charger and reservation administration, usage statistics, the charging page and the dashboards.
 
-You build the part of the app that starts and follows a charging session, the dashboards for customers and admins, and the admin tools for chargers, reservations and statistics. Everything about charging is simulated: no real car or charger is connected.
+You build the admin tools (stations, chargers, time blocks, reservations, statistics), the charging page where a customer starts and follows a charging session, and the two dashboards. The charging engine behind the page is built by Berfin. Everything about charging is simulated: no real car or charger is connected.
 
-After you finish this guide, the long file `DEVELOPER_README.md` is your detailed reference (it has the exact rules for every feature). This file is the easy start.
+After you finish this guide, the long file `DEVELOPER_README.md` is your detailed reference (it has the exact rules for every feature). This file is the quick start.
 
 ## 1. Words you will see
 
@@ -192,60 +192,75 @@ Yellow boxes on the pages ("Starter screen") show what is missing. When you fini
 
 ## 7. Your work, step by step
 
-Do the steps in this order. Finish one step completely (works in the browser, tests pass, committed) before you start the next one. The letters like E1 or M2 are the feature names in `DEVELOPER_README.md`, where the exact rules are.
+Do the steps in this order (the day table above shows when). Finish one step completely (works in the browser, tests pass, committed) before you start the next one. The letters like B2 or M5 are the feature names in `DEVELOPER_README.md`, where the exact rules are.
 
-### Step 1: E1 Charging engine (server)
+**The whole project must be finished in one week.** This is your plan:
 
-* **Files:**
-  * `server/services/charging/simulate.js` (new file)
-  * `server/services/charging/sessions.js` (new file)
-  * `server/routes/chargingSessions.js`
-  * `server/queries/sessions.js`
-  * `server/tests/chargingSessions.test.js`
-* **What to do:** Write small functions that calculate energy, cost and progress from the elapsed time. Then add the three endpoints: start, stop and progress. Write the tests first, then the code.
-* **How to check:** Run `npm test`. Your new tests must be green.
-* Then commit (see section 8).
+| Day | What |
+| --- | --- |
+| Day 1 | Setup (section 2 to 5), read this file and `DEVELOPER_README.md`. Step 1 (look around) and start step 2 (Manage stations). |
+| Day 2 | Finish step 2. Open your first pull request. |
+| Day 3 | Step 3 (Manage chargers). |
+| Day 4 | Step 4 (Time slot blocks) and step 5 (Manage reservations). |
+| Day 5 | Step 6 (Statistics). Then `git merge origin/main`: Berfin's charging engine should be there. Start step 7 (Charging page). |
+| Day 6 | Finish step 7. Step 8 (Dashboards). |
+| Day 7 | Bug fixes only. Delete the yellow boxes, run all checks, last pull request. |
 
-### Step 2: E3 Completion and notification (server)
+If you fall behind, tell Ezgi the same day (not on Day 7).
 
-* **Files:**
-  * `server/services/charging/sessions.js`
-  * `server/tests/chargingSessions.test.js`
-* **What to do:** When progress reaches 100 percent the session becomes completed and one notification is created, exactly once.
-* **How to check:** A test finishes a session twice and checks that only one notification exists.
-* Then commit (see section 8).
-
-### Step 3: E2 Charging page (screen)
+### Step 1: Look around
 
 * **Files:**
-  * `src/features/charging/ChargingSessionPage.jsx`
-  * `src/components/ChargingProgress.jsx` (small changes only)
-* **What to do:** Add Start and Stop buttons, update the numbers every 2 seconds, show a summary at the end. Stop the timer when the user leaves the page.
-* **How to check:** Open the page, start a session, then leave the page and look at the Network tab in Chrome DevTools (F12): requests must stop.
+  * (read only)
+* **What to do:** Sign in as the admin (admin@voltflow.demo) and as Ayşe (ayse@voltflow.demo). Open every admin page, the Charging page and the Dashboard. The yellow boxes on each page are the to-do list of the team.
+* **How to check:** In VS Code use the search icon in the left bar (or press Ctrl + Shift + F) and search for `StarterNotice` to see all of them.
+
+### Step 2: E1 Manage stations
+
+* **Files:**
+  * `src/features/admin/stations/ManageStationsPage.jsx`
+  * `src/features/admin/stations/StationForm.jsx` (new file)
+  * `server/routes/adminStations.js`
+  * `server/services/admin/stations.js` (new file)
+  * `server/tests/adminStations.test.js`
+* **What to do:** Admin can create, edit and delete stations with a pop-up form. A station with reservations cannot be deleted (the server answers 409 and the screen explains why).
+* **How to check:** Sign in as admin and try create, edit and delete. Commit after each one. Run `npm test`.
 * Then commit (see section 8).
 
-### Step 4: E5 and E6 Chargers and time blocks
+### Step 3: E2 Manage chargers
 
 * **Files:**
   * `src/features/admin/chargers/ManageChargersPage.jsx`
+  * `src/features/admin/chargers/ChargerForm.jsx` (new file)
   * `server/routes/adminChargers.js`
-  * `server/services/charging/chargers.js` (new file)
+  * `server/services/admin/chargers.js` (new file)
   * `server/tests/adminOps.test.js`
-* **What to do:** Admin can create, edit and delete chargers, and block a time window. A charger with future reservations cannot be deleted.
-* **How to check:** Sign in as admin (admin@voltflow.demo) and try every button. Run `npm test`.
+* **What to do:** Admin can create, edit and delete chargers and change their status. A charger with reservations cannot be deleted.
+* **How to check:** Sign in as admin and try every button. Run `npm test`.
 * Then commit (see section 8).
 
-### Step 5: E7 Admin reservations
+### Step 4: E3 Time slot blocks
+
+* **Files:**
+  * `src/features/admin/chargers/BlockTimeDialog.jsx` (new file)
+  * `server/routes/adminChargers.js`
+  * `server/tests/adminOps.test.js`
+* **What to do:** Admin can block a time window for a charger and remove the block again. A block over an existing reservation is refused (409) and the dialog lists that reservation.
+* **How to check:** Block a window, then sign in as Ayşe and check that the slot is shown as blocked. Run `npm test`.
+* Then commit (see section 8).
+
+### Step 5: E4 Manage reservations (admin)
 
 * **Files:**
   * `src/features/admin/reservations/ManageReservationsPage.jsx`
   * `server/routes/adminReservations.js`
+  * `server/services/admin/reservations.js` (new file)
   * `server/tests/adminOps.test.js`
 * **What to do:** Admin can cancel or complete a reservation. The customer gets a notification.
 * **How to check:** Cancel a reservation as admin, then sign in as Ayşe and look at her notifications.
 * Then commit (see section 8).
 
-### Step 6: E8 Usage statistics
+### Step 6: E5 Usage statistics
 
 * **Files:**
   * `src/features/admin/analytics/UsageStatisticsPage.jsx`
@@ -257,12 +272,22 @@ Do the steps in this order. Finish one step completely (works in the browser, te
 * **How to check:** Change the date range and check that the numbers and the chart change. Open the CSV in Excel.
 * Then commit (see section 8).
 
-### Step 7: E4 Dashboards
+### Step 7: E6 Charging page (screen)
+
+* **Files:**
+  * `src/features/charging/ChargingSessionPage.jsx`
+  * `src/features/charging/SessionSummary.jsx` (new file)
+  * `src/components/ChargingProgress.jsx` (small changes only)
+* **What to do:** Add Start and Stop buttons, update the numbers every 2 seconds, show a summary at the end. Stop the timer when the user leaves the page. This needs Berfin's charging engine: run `git merge origin/main` first and check that the API answers.
+* **How to check:** Open the page, start a session, then leave the page and look at the Network tab in Chrome DevTools (F12): requests must stop.
+* Then commit (see section 8).
+
+### Step 8: E7 Dashboards
 
 * **Files:**
   * `src/features/dashboard/CustomerDashboardPage.jsx`
   * `src/features/admin/dashboard/AdminDashboardPage.jsx`
-* **What to do:** Customer dashboard: running session shortcut, notifications, totals of this month. Admin dashboard: chargers that need attention. Do this last because it uses the work above.
+* **What to do:** Customer dashboard: running session shortcut, notifications, totals of this month. Admin dashboard: charging now and chargers that need attention. Do this last because it uses the work above.
 * **How to check:** Look at both dashboards with demo data.
 * Then commit (see section 8).
 
@@ -323,7 +348,7 @@ git push origin dev/turkan-eda-ulucay
 4. Open https://github.com/Ezgikalfaoglu/voltflow-ev-charging, click the yellow **Compare & pull request** button, fill in the template (what you built, how you tested, screenshots), and click **Create pull request**.
 5. Wait for the green check from the automatic tests (CI). Ezgi will review. If she asks for changes, make them on the same branch and push again. The PR updates by itself.
 
-Merge order in the team: Melike first, then Berfin, then Eda.
+Merge order in the team: there is no fixed order, except that Berfin's "charging engine" pull request goes first. Everybody else merges as soon as their pull request is green.
 
 ## 10. If something goes wrong
 

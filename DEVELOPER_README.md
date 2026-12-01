@@ -2,13 +2,13 @@
 
 # Developer guide: Türkan Eda Uluçay
 
-> Charging simulation, dashboards, charger and reservation administration, usage statistics. Read this file top to bottom once, then use section 10 as your daily checklist. If anything here disagrees with `docs/API_CONTRACTS.md` or the code, ask the PM before you decide.
+> Station, charger and reservation administration, usage statistics, charging page and dashboards. Read this file top to bottom once, then use section 10 as your daily checklist. If anything here disagrees with `docs/API_CONTRACTS.md` or the code, ask the PM before you decide.
 
 ## 1. Developer
 
 **Türkan Eda Uluçay**, full stack developer. Team: PM and QA Ezgi, Melike Şahin, Berfin Özçelik, Türkan Eda Uluçay.
 
-You own **what happens after a reservation** (the simulated charging session and its notifications), the **customer and administrator dashboards**, and the **operations screens** an administrator needs: chargers, blocked time windows, all reservations and usage statistics. Everything about charging is a **simulation**: there is no car and no hardware, and the UI must say so.
+You own the **operations screens** an administrator needs: stations, chargers, blocked time windows, all reservations and usage statistics. You also own the **charging page** (start, watch and stop a simulated session) and the **customer and administrator dashboards**. The charging engine behind the page is built by Berfin; you call her API. Everything about charging is a **simulation**: there is no car and no hardware, and the UI must say so.
 
 ## 2. Assigned branch
 
@@ -16,94 +16,88 @@ You own **what happens after a reservation** (the simulated charging session and
 
 ## 3. Assigned features
 
-Effort: **40 points** (about one point is one focused hour including tests; the three developers have the same total).
+Effort: **37 points** (about one point is one focused hour including tests). The whole project has **one week**; the day by day plan is in section 10.
 
 | ID | Feature | Points |
 | --- | --- | --- |
-| E1 | Simulated charging engine | 9 |
-| E2 | Charging page | 5 |
-| E3 | Automatic completion and notification | 3 |
-| E4 | Customer dashboard | 3 |
-| E5 | Manage chargers | 6 |
-| E6 | Time slot blocks | 5 |
-| E7 | Manage reservations (admin) | 4 |
-| E8 | Usage statistics | 5 |
+| E1 | Manage stations | 9 |
+| E2 | Manage chargers | 6 |
+| E3 | Time slot blocks | 5 |
+| E4 | Manage reservations (admin) | 4 |
+| E5 | Usage statistics | 5 |
+| E6 | Charging page | 5 |
+| E7 | Customer and admin dashboards | 3 |
 
-### E1 Simulated charging engine (9 points, assigned to Eda)
+### E1 Manage stations (9 points, assigned to Eda)
 
-* **Frontend:** none (E2 uses it).
-* **Backend:** `POST /api/sessions/:id/start`, `POST /api/sessions/:id/stop`, `GET /api/sessions/:id/progress` in `chargingSessions.js`; logic in `server/services/charging/simulate.js` (new, pure functions, unit tested) and `server/services/charging/sessions.js`. Start: only the owner, only status `scheduled`, only between the reservation start and end (409 otherwise), sets `started_at` (local ISO), `status = 'charging'` and snapshots the charger's `price_per_kwh`. Progress is **computed, never stored per tick**: `simMinutes = realSecondsSinceStart * config.simSpeed / 60`; power is `min(charger.powerKw, vehicle limit)` (use 0.9 efficiency), taper to 50 percent power above 80 percent battery; `energyKwh = integral of power over simMinutes / 60`, capped at `(targetSoc - startSoc)/100 * batteryKwh`; `progressPct` is energy divided by that cap; `cost = energyKwh * pricePerKwh` rounded to 2 decimals. Write the current numbers to `charging_sessions` whenever progress is requested (so a restart keeps them). Stop: ends early, stores the partial numbers, status `completed`.
-* **Database operations:** `UPDATE charging_sessions SET status, started_at, ended_at, energy_kwh, cost, progress_pct, price_per_kwh, updated_at WHERE id = ?`, `SELECT` the session with its reservation, charger and user (query already in `server/queries/sessions.js`).
-* **Tests:** `chargingSessions.test.js`: start only inside the window, progress grows with elapsed time and never exceeds 100 (set `SIM_SPEED` high or pass a clock into the service so the test does not wait), stop stores partial energy and cost, price snapshot, other user gets 403, the simulation is labelled `isSimulated: true`. Add `server/services/charging/simulate.test.js` for the pure maths.
+* **Frontend:** `ManageStationsPage.jsx`: enable "Add station", Edit, Delete. Use `Modal` with a form (name, address, city, latitude, longitude, description, amenities as comma separated text or checkboxes, opening and closing time, status). Client side checks with `validators.js`, server messages under the fields. Delete uses `ConfirmDialog`; when the API answers `409 HAS_RESERVATIONS` show a toast that explains and offers "Set inactive instead". Reload the table and show a success `Toast` after each action.
+* **Backend:** `POST /api/admin/stations`, `PUT /api/admin/stations/:id`, `DELETE /api/admin/stations/:id` in `adminStations.js` (admin role is already enforced by the registry). Validate: name 2 to 80 chars and unique, address and city required, latitude -90..90, longitude -180..180, opening time before closing time (`HH:mm`), status `active` or `inactive`. Put the SQL in `server/services/admin/stations.js` (new file, yours) and keep the route thin.
+* **Database operations:** `INSERT INTO stations`, `UPDATE stations ... WHERE id = ?`, `DELETE FROM stations WHERE id = ?` (chargers cascade; blocked by the RESTRICT foreign key when reservations exist, check first with `SELECT COUNT(*) FROM reservations r JOIN chargers c ON c.id = r.charger_id WHERE c.station_id = ?`). Duplicate name gives `409 CONFLICT`.
+* **Tests:** `adminStations.test.js`: create (and it appears in `/api/stations`), validation 400 with details, duplicate name 409, update including inactive, delete without history, delete with history gives 409.
 
-### E2 Charging page (5 points, assigned to Eda)
-
-* **Frontend:** `ChargingSessionPage.jsx`: **Start charging** and **Stop charging** buttons (with `ConfirmDialog` for stop); while status is `charging` poll `GET /sessions/:id/progress` every 2 seconds with `setInterval` in a `useEffect` and clean it up on unmount; feed `ChargingProgress`; show the estimated finish time; on completion show a summary card (energy, cost, duration) and a success `Toast`; keep the history table. The page picks the session from the URL (`/app/charging/:id`) or the active one. Always keep the "Simulation" label and note visible.
-* **Backend:** see E1.
-* **Database operations:** see E1.
-* **Tests:** API tests in E1. Manual test M4 in `docs/TEST_PLAN.md`.
-
-### E3 Automatic completion and notification (3 points, assigned to Eda)
-
-* **Frontend:** Show the completion `Toast` and refresh the unread counter with `notifyNotificationsChanged()` from `src/hooks/useUnreadCount.js`.
-* **Backend:** When progress reaches 100 percent (target reached) set status `completed`, `ended_at`, final energy and cost and create a `session_completed` notification **in the same `db.write`** (`createNotification(tx, ...)`, message like "Charging finished: 18.4 kWh, 6.43 EUR (simulation)"). Do it only once (check the status first). Also complete sessions whose reservation window ended while nobody polled: do this lazily when a session is read, and once at server start.
-* **Database operations:** `UPDATE charging_sessions`, `UPDATE reservations SET status = 'completed'`, `INSERT INTO notifications`.
-* **Tests:** `chargingSessions.test.js`: reaching the target completes the session, creates exactly one notification and marks the reservation completed.
-
-### E4 Customer dashboard (3 points, assigned to Eda)
-
-* **Frontend:** `CustomerDashboardPage.jsx`: add an "Active session" card with live progress (reuse `ChargingProgress` or a compact version) and a link to the charging page, a "Latest notifications" list (3 items from `GET /notifications`), quick actions, and a this-month summary (energy and spend from `GET /sessions`). Keep the existing stat cards.
-* **Backend:** none (reads existing endpoints). Optional `GET /api/sessions/summary` if you prefer server side sums; ask the PM to add the contract first.
-* **Database operations:** `SELECT` only.
-* **Tests:** Covered by session API tests; manual check.
-
-### E5 Manage chargers (6 points, assigned to Eda)
+### E2 Manage chargers (6 points, assigned to Eda)
 
 * **Frontend:** `ManageChargersPage.jsx`: enable Add, Edit and a status switch (operational, maintenance, offline) in a `Modal` form (station select, label, connector, power kW, price per kWh, status); Delete with `ConfirmDialog`; when the API answers `409 HAS_RESERVATIONS` explain and offer "Set offline instead". Filter by station.
-* **Backend:** `POST /api/admin/chargers`, `PUT /api/admin/chargers/:id`, `DELETE /api/admin/chargers/:id` in `adminChargers.js`; SQL in `server/services/charging/chargers.js` (new). Validate station exists, label 1 to 10 chars and unique per station, connector in the allowed list, power 1 to 400, price 0 to 5. Delete only if the charger has no reservations at all.
+* **Backend:** `POST /api/admin/chargers`, `PUT /api/admin/chargers/:id`, `DELETE /api/admin/chargers/:id` in `adminChargers.js`; SQL in `server/services/admin/chargers.js` (new). Validate station exists, label 1 to 10 chars and unique per station, connector in the allowed list, power 1 to 400, price 0 to 5. Delete only if the charger has no reservations at all.
 * **Database operations:** `INSERT INTO chargers`, `UPDATE chargers ... WHERE id = ?`, `DELETE FROM chargers WHERE id = ?` after `SELECT COUNT(*) FROM reservations WHERE charger_id = ?`.
 * **Tests:** `adminOps.test.js`: create with validation, status change shows in the availability grid as `unavailable`, delete with history gives 409.
 
-### E6 Time slot blocks (5 points, assigned to Eda)
+### E3 Time slot blocks (5 points, assigned to Eda)
 
 * **Frontend:** In `ManageChargersPage.jsx` (or a new `BlockTimeDialog.jsx` in the same folder): "Block time" opens a `Modal` with date, start, end and reason; list the charger's existing blocks with a remove button. When the API refuses because confirmed reservations are inside the window, show them in the dialog.
 * **Backend:** `POST /api/admin/chargers/:id/blocks` and `DELETE /api/admin/chargers/blocks/:blockId` in `adminChargers.js` (list already works). Validate times, end after start, no overlap with confirmed reservations (409 with the list in `details`). Blocks never delete reservations.
 * **Database operations:** `INSERT INTO availability_blocks`, `DELETE FROM availability_blocks WHERE id = ?`, `SELECT` conflicting reservations.
 * **Tests:** `adminOps.test.js`: block creation, refusal when a reservation is inside, removal, and (with Berfin's branch) the slot shows as `blocked`.
 
-### E7 Manage reservations (admin) (4 points, assigned to Eda)
+### E4 Manage reservations (admin) (4 points, assigned to Eda)
 
 * **Frontend:** `ManageReservationsPage.jsx`: enable the action column (Cancel for upcoming confirmed, Mark completed for finished) with `ConfirmDialog`; add date range filter and search by customer name (the `DataTable` search already exists).
 * **Backend:** `PATCH /api/admin/reservations/:id/status` in `adminReservations.js`: allowed transitions `confirmed` to `cancelled` or `completed` only; notify the customer with `createNotification` (type `reservation_cancelled`); also cancel the session row.
-* **Database operations:** `UPDATE reservations`, `UPDATE charging_sessions`, `INSERT INTO notifications`.
+* **Database operations:** SQL in `server/services/admin/reservations.js` (new): `UPDATE reservations`, `UPDATE charging_sessions`, `INSERT INTO notifications`.
 * **Tests:** `adminOps.test.js`: admin cancels and the customer is notified; customers get 403; invalid transitions 409.
 
-### E8 Usage statistics (5 points, assigned to Eda)
+### E5 Usage statistics (5 points, assigned to Eda)
 
 * **Frontend:** `UsageStatisticsPage.jsx`: date range selector (from and to, default 30 days), table per station (reservations, energy, revenue, utilisation percent), "busiest hours" bar chart and revenue per day chart using `BarChart` (extend `BarChart` or add a new chart in `features/admin/analytics/` if you need lines), CSV export button built in the browser (vanilla JS `Blob`).
 * **Backend:** `GET /api/admin/analytics/usage?from=&to=` in `analytics.js` (query helpers in `server/queries/analytics.js`): `perStation`, `perHour`, `perDay` as in `docs/API_CONTRACTS.md`. Utilisation = booked minutes divided by open minutes of all chargers in the range. Validate the dates (400) and limit the range to 366 days.
 * **Database operations:** `SELECT ... GROUP BY` over reservations, sessions, chargers, stations.
 * **Tests:** `adminOps.test.js`: totals equal the sums of the completed sessions, range filter, validation.
 
+### E6 Charging page (5 points, assigned to Eda)
+
+* **Frontend:** `ChargingSessionPage.jsx`: **Start charging** and **Stop charging** buttons (with `ConfirmDialog` for stop); while status is `charging` poll `GET /sessions/:id/progress` every 2 seconds with `setInterval` in a `useEffect` and clean it up on unmount; feed `ChargingProgress`; show the estimated finish time; on completion show a summary card (energy, cost, duration), a success `Toast` and refresh the unread counter with `notifyNotificationsChanged()` from `src/hooks/useUnreadCount.js`; keep the history table. The page picks the session from the URL (`/app/charging/:id`) or the active one. Always keep the "Simulation" label and note visible.
+* **Backend:** see B5 and B6 (Berfin's engine). Until her pull request is merged, build the page against the seeded sessions.
+* **Database operations:** see B5.
+* **Tests:** API tests are in B5 (Berfin). Manual test M4 in `docs/TEST_PLAN.md`.
+
+### E7 Customer and admin dashboards (3 points, assigned to Eda)
+
+* **Frontend:** `CustomerDashboardPage.jsx`: add an "Active session" card with live progress (reuse `ChargingProgress` or a compact version) and a link to the charging page, a "Latest notifications" list (3 items from `GET /notifications`), quick actions, and a this-month summary (energy and spend from `GET /sessions`). Keep the existing stat cards. On `AdminDashboardPage.jsx` add the "Charging now" list, chargers that need attention and an auto refresh (data from the engine and from E2).
+* **Backend:** none (reads existing endpoints). Optional `GET /api/sessions/summary` if you prefer server side sums; ask the PM to add the contract first.
+* **Database operations:** `SELECT` only.
+* **Tests:** Covered by session API tests; manual check.
+
 ## 4. Files and folders you own
 
 You may create, edit and delete files in these places. Adding **new** files inside them is fine and expected.
 
-* `src/features/charging/ChargingSessionPage.jsx`
-* `src/components/ChargingProgress.jsx`
-* `src/features/dashboard/CustomerDashboardPage.jsx`
-* `src/features/admin/dashboard/AdminDashboardPage.jsx`
+* `src/features/admin/stations/ManageStationsPage.jsx`
+* `src/features/admin/stations/routes.jsx`
 * `src/features/admin/chargers/ManageChargersPage.jsx`
 * `src/features/admin/reservations/ManageReservationsPage.jsx`
 * `src/features/admin/analytics/UsageStatisticsPage.jsx`
+* `src/features/admin/dashboard/AdminDashboardPage.jsx`
 * `src/components/BarChart.jsx`
-* `server/routes/chargingSessions.js`
+* `src/features/charging/ChargingSessionPage.jsx`
+* `src/components/ChargingProgress.jsx`
+* `src/features/dashboard/CustomerDashboardPage.jsx`
+* `server/routes/adminStations.js`
 * `server/routes/adminChargers.js`
 * `server/routes/adminReservations.js`
 * `server/routes/analytics.js`
-* `server/queries/sessions.js, server/queries/analytics.js`
-* `server/services/charging/, server/services/analytics/`
-* `server/tests/chargingSessions.test.js, adminOps.test.js`
+* `server/queries/analytics.js`
+* `server/services/admin/, server/services/analytics/`
+* `server/tests/adminStations.test.js, adminOps.test.js`
 
 `ownership.json` is the source of truth; `npm run check:ownership` enforces it.
 
@@ -111,38 +105,41 @@ You may create, edit and delete files in these places. Adding **new** files insi
 
 | File | What to do |
 | --- | --- |
-| `src/features/charging/ChargingSessionPage.jsx` | Start, stop, live polling, summary (E2, E3) |
-| `src/components/ChargingProgress.jsx` | Only small changes if needed; keep the props and the Simulation label |
-| `src/features/dashboard/CustomerDashboardPage.jsx` | Active session, notifications, month summary (E4) |
-| `src/features/admin/dashboard/AdminDashboardPage.jsx` | Charging-now list, chargers needing attention, refresh (uses E1 and E5 data) |
-| `src/features/admin/chargers/ManageChargersPage.jsx` | Charger CRUD and block dialog (E5, E6); split forms into new files in the same folder |
-| `src/features/admin/reservations/ManageReservationsPage.jsx` | Admin actions and filters (E7) |
-| `src/features/admin/analytics/UsageStatisticsPage.jsx` | Reports, charts, CSV (E8) |
+| `src/features/admin/stations/ManageStationsPage.jsx` | CRUD modals and confirmations (E1); split big parts into `StationForm.jsx` in the same folder |
+| `src/features/admin/chargers/ManageChargersPage.jsx` | Charger CRUD and block dialog (E2, E3); split forms into new files in the same folder |
+| `src/features/admin/reservations/ManageReservationsPage.jsx` | Admin actions and filters (E4) |
+| `src/features/admin/analytics/UsageStatisticsPage.jsx` | Reports, charts, CSV (E5) |
 | `src/components/BarChart.jsx` | Extend carefully; keep `data`, `height`, `ariaLabel`, `formatValue`, `tickEvery` |
-| `server/routes/chargingSessions.js` | Start, stop, progress (E1, E3) |
-| `server/routes/adminChargers.js` | Charger CRUD and blocks (E5, E6) |
-| `server/routes/adminReservations.js` | Status change (E7) |
-| `server/routes/analytics.js` | `/usage` (E8) |
-| `server/queries/sessions.js, server/queries/analytics.js` | SQL for the above |
-| `server/services/charging/, server/services/analytics/` | New: `simulate.js`, `sessions.js`, `chargers.js`, `usage.js` and their unit tests |
-| `server/tests/chargingSessions.test.js, adminOps.test.js` | Turn `test.todo` into real tests |
+| `src/features/charging/ChargingSessionPage.jsx` | Start, stop, live polling, summary (E6) |
+| `src/components/ChargingProgress.jsx` | Only small changes if needed; keep the props and the Simulation label |
+| `src/features/dashboard/CustomerDashboardPage.jsx` | Active session, notifications, month summary (E7) |
+| `src/features/admin/dashboard/AdminDashboardPage.jsx` | Charging-now list, chargers needing attention, refresh (E7, uses Berfin's engine and E2 data) |
+| `server/routes/adminStations.js` | Create, update, delete (E1) |
+| `server/routes/adminChargers.js` | Charger CRUD and blocks (E2, E3) |
+| `server/routes/adminReservations.js` | Status change (E4) |
+| `server/routes/analytics.js` | `/usage` (E5) |
+| `server/queries/analytics.js` | SQL for statistics (E5) |
+| `server/services/admin/, server/services/analytics/` | New: `stations.js`, `chargers.js`, `reservations.js`, `usage.js` and their unit tests |
+| `server/tests/adminStations.test.js, adminOps.test.js` | Turn `test.todo` into real tests |
 | `docs/developers/EDA.md` | This guide (the PM copies it from `DEVELOPER_README.md`) |
 
 ## 6. React components you build or change
 
 | Component | Props | State |
 | --- | --- | --- |
-| `ChargingSessionPage` | none | `session`, `progress`, `busy`, interval id in a `useRef` |
-| `ChargingProgress` (shared, yours) | `status`, `progressPct`, `energyKwh`, `cost`, `durationMinutes`, `estimatedCompletion`, `powerKw`, `stationName`, `chargerLabel` | none |
-| `SessionSummary` (new, in `features/charging/`) | `session` | none |
-| `CustomerDashboardPage` | none | results of three `useAsync` calls |
+| `ManageStationsPage` | none | `editing`, `toDelete`, `stationFilter` |
+| `StationForm` (new, in `features/admin/stations/`) | `initial`, `onSubmit(values)`, `onCancel`, `serverErrors` | `values`, `errors`, `saving` |
 | `ManageChargersPage` | none | `editing`, `toDelete`, `blockFor`, `stationFilter` |
 | `ChargerForm` (new, in `features/admin/chargers/`) | `initial`, `stations`, `onSubmit`, `onCancel`, `serverErrors` | `values`, `errors`, `saving` |
 | `BlockTimeDialog` (new) | `charger`, `open`, `onClose`, `onChanged` | `values`, `errors`, `blocks` |
 | `ManageReservationsPage` | none | `status`, `range`, `target` |
 | `UsageStatisticsPage` | none | `range`, `report` |
+| `ChargingSessionPage` | none | `session`, `progress`, `busy`, interval id in a `useRef` |
+| `ChargingProgress` (shared, yours) | `status`, `progressPct`, `energyKwh`, `cost`, `durationMinutes`, `estimatedCompletion`, `powerKw`, `stationName`, `chargerLabel` | none |
+| `SessionSummary` (new, in `features/charging/`) | `session` | none |
+| `CustomerDashboardPage` | none | results of three `useAsync` calls |
 | `StatCard`, `BarChart`, `DataTable` (shared) | documented in each file header | n/a |
-| Shared, from the PM (use, do not edit) | `Input`, `Select`, `Button`, `Modal`, `ConfirmDialog`, `Toast`, `Badge`, `EmptyState`, `ErrorState`, `LoadingState`, `PageHeader` | n/a |
+| Shared, from the PM (use, do not edit) | `Input`, `Select`, `Button`, `Modal`, `ConfirmDialog`, `Toast`, `DataTable`, `Badge`, `EmptyState`, `ErrorState`, `LoadingState`, `PageHeader` | n/a |
 
 ## 7. Props and state rules
 
@@ -179,16 +176,17 @@ Exact request and response shapes are in `docs/API_CONTRACTS.md`. Until you impl
 
 | Method | Path | Access | Feature |
 | --- | --- | --- | --- |
-| POST | `/api/sessions/:id/start` | customer | E1 |
-| POST | `/api/sessions/:id/stop` | customer | E1 |
-| GET | `/api/sessions/:id/progress` | user (owner) | E1, E2, E3 |
-| POST | `/api/admin/chargers` | admin | E5 |
-| PUT | `/api/admin/chargers/:id` | admin | E5 |
-| DELETE | `/api/admin/chargers/:id` | admin | E5 |
-| POST | `/api/admin/chargers/:id/blocks` | admin | E6 |
-| DELETE | `/api/admin/chargers/blocks/:blockId` | admin | E6 |
-| PATCH | `/api/admin/reservations/:id/status` | admin | E7 |
-| GET | `/api/admin/analytics/usage?from&to` | admin | E8 |
+| POST | `/api/admin/stations` | admin | E1 |
+| PUT | `/api/admin/stations/:id` | admin | E1 |
+| DELETE | `/api/admin/stations/:id` | admin | E1 |
+| POST | `/api/admin/chargers` | admin | E2 |
+| PUT | `/api/admin/chargers/:id` | admin | E2 |
+| DELETE | `/api/admin/chargers/:id` | admin | E2 |
+| POST | `/api/admin/chargers/:id/blocks` | admin | E3 |
+| DELETE | `/api/admin/chargers/blocks/:blockId` | admin | E3 |
+| PATCH | `/api/admin/reservations/:id/status` | admin | E4 |
+| GET | `/api/admin/analytics/usage?from&to` | admin | E5 |
+| GET (calls Berfin's API) | `/api/sessions/:id/progress, POST /api/sessions/:id/start and /stop` | user | E6, E7 |
 
 ## 9. Database CRUD operations
 
@@ -196,39 +194,36 @@ Schema: `docs/DATABASE.md`. You do **not** change the schema; ask the PM.
 
 | Table | Create | Update | Delete | Read |
 | --- | --- | --- | --- | --- |
-| charging_sessions | created by Berfin's reservation | E1, E3 | no | exists |
-| chargers | E5 | E5 | E5 (guarded) | exists |
-| availability_blocks | E6 | no | E6 | exists |
-| reservations | no (Berfin) | E7 and E3 (status) | no | exists |
-| notifications | E3, E7 (via `createNotification`) | no | no | dashboard (E4) |
+| stations | E1 | E1 | E1 (guarded) | exists |
+| chargers | E2 | E2 | E2 (guarded) | exists |
+| availability_blocks | E3 | no | E3 | exists |
+| reservations | no (Berfin) | E4 (status) | no | exists |
+| charging_sessions | no (Berfin) | E4 (cancel the row) | no | E6, E7 read |
+| notifications | E4 (via `createNotification`) | no | no | dashboard (E7) |
 
 All writes go through `db.write((tx) => ...)`, all values through `?` parameters.
 
 ## 10. Step by step development checklist
 
-1. [ ] Run the app as customer and admin; open Charging, Dashboard, and every admin page; read the `StarterNotice` boxes.
-2. [ ] Read `docs/API_CONTRACTS.md` (sessions, admin chargers, reservations, analytics), `docs/DATABASE.md` and `server/queries/sessions.js`. Read `config.simSpeed` in `server/config.js`.
-3. [ ] **E1:** write `simulate.js` as pure functions first with unit tests (energy, taper, cap, cost). Then the three endpoints with tests. Commit after each.
-4. [ ] **E3:** completion and notification in the same transaction; test exactly once.
-5. [ ] **E2:** the page with polling; verify the interval is cleared (open the Network tab, leave the page, requests must stop).
-6. [ ] **E5 and E6:** charger CRUD, then blocks; test with `t.db` inserts.
-7. [ ] **E7:** admin status change and notification.
-8. [ ] **E8:** report queries, then the page and the CSV export.
-9. [ ] **E4:** dashboard additions last, because they reuse everything above.
-10. [ ] Turn every remaining `test.todo` of your files into a real test.
-11. [ ] Delete the `StarterNotice` of each finished page; `npm test`, `npm run build`, `npm run check:ownership`.
-12. [ ] Open the pull request(s) (see section 15), including a screen recording of a session finishing.
+The project must be finished in **one week**. The days below are your plan; if a day slips, tell the PM the same day.
+
+1. [ ] **Day 1:** Setup (see `START_HERE.md`). Run the app as customer and admin; open Charging, Dashboard, and every admin page; read the `StarterNotice` boxes. Read `docs/API_CONTRACTS.md` (admin stations, chargers, reservations, analytics, sessions) and `docs/DATABASE.md`. Then start **E1 Manage stations:** service file `server/services/admin/stations.js` with the SQL, then the routes (tests first).
+2. [ ] **Day 2:** Finish **E1:** modal form, delete guard (`409 HAS_RESERVATIONS`), tests. Commit after each of create, update, delete. Open the first pull request.
+3. [ ] **Day 3:** **E2 Manage chargers:** CRUD, status, delete guard, tests (use `t.db` inserts).
+4. [ ] **Day 4:** **E3 Time slot blocks** (API, dialog, tests), then **E4 Manage reservations:** admin status change and notification.
+5. [ ] **Day 5:** **E5 Usage statistics:** report queries, then the page and the CSV export. Berfin's charging engine should be on `main` by now: `git merge origin/main` and read her API in `docs/API_CONTRACTS.md`. Start **E6 Charging page**.
+6. [ ] **Day 6:** Finish **E6** (verify the interval is cleared: open the Network tab, leave the page, requests must stop). Then **E7 Dashboards**, because they reuse everything above.
+7. [ ] **Day 7:** Turn every remaining `test.todo` of your files into a real test. Delete the `StarterNotice` of each finished page; `npm test`, `npm run build`, `npm run check:ownership`. Open the last pull request (see section 15), including a screen recording of a session finishing.
 
 ## 11. Acceptance criteria
 
-* **E1 Simulated charging engine:** Progress, energy and cost move plausibly and monotonically, the numbers survive a server restart, and every response carries `isSimulated: true`.
-* **E2 Charging page:** A customer can start, watch and stop a session; leaving and returning to the page shows the correct state; no timers keep running after leaving the page.
-* **E3 Automatic completion and notification:** Exactly one completion notification per session, also after a restart.
-* **E4 Customer dashboard:** The dashboard numbers equal the sums of the user's completed sessions and update after finishing a session.
-* **E5 Manage chargers:** An admin can add a charger and customers can see and (after Berfin) book it; a charger with history cannot be deleted.
-* **E6 Time slot blocks:** A blocked window is visible to customers as unavailable and cannot be reserved.
-* **E7 Manage reservations (admin):** The customer sees the cancellation in notifications and the slot becomes free.
-* **E8 Usage statistics:** The numbers on the screen match what you get from a manual SQL check on the same database.
+* **E1 Manage stations:** An admin can create, edit and delete stations; customers see changes in the directory immediately; a station with reservation history cannot be deleted and the UI explains why; everything survives a server restart.
+* **E2 Manage chargers:** An admin can add a charger and customers can see and book it; a charger with history cannot be deleted.
+* **E3 Time slot blocks:** A blocked window is visible to customers as unavailable and cannot be reserved.
+* **E4 Manage reservations (admin):** The customer sees the cancellation in notifications and the slot becomes free.
+* **E5 Usage statistics:** The numbers on the screen match what you get from a manual SQL check on the same database.
+* **E6 Charging page:** A customer can start, watch and stop a session; leaving and returning to the page shows the correct state; no timers keep running after leaving the page.
+* **E7 Customer and admin dashboards:** The dashboard numbers equal the sums of the user's completed sessions and update after finishing a session.
 
 ## 12. Testing
 
@@ -298,15 +293,16 @@ You can open several smaller pull requests (one per feature row) instead of one 
 * **PM owned shared files:** `package.json`, `package-lock.json`, `vite.config.js`, `index.html`, `.github/*`, `ownership.json`, `scripts/*`, `shared/*`, `server/index.js`, `server/app.js`, `server/config.js`, `server/db/*` (schema, seed, init, database layer), `server/lib/*`, `server/routes/index.js`, `src/App.jsx`, `src/main.jsx`, `src/routes/*`, `src/layouts/*`, `src/context/*`, `src/hooks/*`, `src/lib/*`, `src/styles/*`, `src/pages/*`, and every shared component that is not listed in your section.
 * **Root documents and `docs/*`** except your own guide. API changes go through the PM (`docs/API_CONTRACTS.md`).
 
-You own `ChargingProgress.jsx` and `BarChart.jsx` (shared components): keep their props backward compatible. `src/components/ReservationCard.jsx` belongs to Berfin: you may use it on the dashboard but not edit it.
+You own `ChargingProgress.jsx` and `BarChart.jsx` (shared components): keep their props backward compatible. `src/components/ReservationCard.jsx` belongs to Berfin: you may use it on the dashboard but not edit it. `server/queries/stations.js` belongs to Melike: write your station SQL in `server/services/admin/` instead of editing it.
 
 **Need a change in a PM file?** (new dependency, new column, new shared component, new route path, a new `paths` helper.) Message the PM with the exact change and why. The PM commits it to `main` in a small commit; you then `git merge origin/main`. Do not work around it by copying the file.
 
 ## 17. Dependencies on other developers
 
-* **You depend on Berfin** only for creating *new* reservations with a session row. The seed data already contains sessions (past and one running), so you can build everything now. After her merge, test the whole chain: reserve, start, finish.
-* **Berfin depends on you** for the `blocked` slot state (your `availability_blocks` rows) and for the `scheduled` to `cancelled` session transition she performs on cancel.
-* **Melike's price edits** are what your session snapshots at start. Her notification centre shows the notifications you create.
+* **You depend on Berfin** for the charging engine (`/api/sessions/...`): your charging page and dashboard (E6, E7) need it. She opens that pull request at the end of Day 2. Until it is merged, the seed data already contains sessions (past and one running), so you can build everything else now. After her merge, test the whole chain: reserve, start, finish.
+* **Berfin depends on you** for the `blocked` slot state (your `availability_blocks` rows, E3) and the charger `status` (E2) that her availability grid shows as `unavailable`.
+* **Melike's directory** shows the stations you create and edit (E1). Her notification centre shows the notifications you create (E4).
+* **Melike's price edits** are what Berfin's sessions snapshot at start.
 * **Everyone** reads your statistics; keep the contract in `docs/API_CONTRACTS.md` stable and ask the PM before changing field names.
 
 ## 18. Definition of Done
@@ -320,5 +316,5 @@ A feature row is done when **all** of this is true:
 * The matching `test.todo` lines are real, passing tests, and every rule you added has a test.
 * The `StarterNotice` for that feature is deleted, disabled buttons are enabled, and no stale `TODO` comment is left.
 * `npm test`, `npm run build` and `npm run check:ownership` pass.
-* Every simulation screen and response is labelled as a simulation; no text promises real hardware, real payment, e-mail or push messages.
+* Every simulation screen is labelled as a simulation; no text promises real hardware, real payment, e-mail or push messages.
 * You can explain every line you submit. The professor grades understanding, and plagiarism is penalised.
