@@ -45,7 +45,7 @@ Reservation times are **station-local naive strings** `YYYY-MM-DDTHH:mm` (see `s
 | No overlapping confirmed reservations on one charger | same file, inside `db.write` |
 | On conflict return at least 3 alternative slots (`409 SLOT_UNAVAILABLE`) | `server/routes/availability.js` `/suggestions` (Berfin) |
 | Blocked windows and closed hours cannot be reserved | `availability_blocks` and station hours (Berfin, Eda) |
-| Charging is simulated: progress derives from elapsed time times `SIM_SPEED` | `server/services/charging/` (Eda) |
+| Charging is simulated: progress derives from elapsed time times `SIM_SPEED` | `server/services/charging/` (Berfin) |
 | Notifications are database rows, created inside the same transaction as the event | `server/lib/notifications.js` |
 | Only an admin may call `/api/admin/*`; a customer may only read own reservations and sessions | `routes/index.js`, route handlers |
 

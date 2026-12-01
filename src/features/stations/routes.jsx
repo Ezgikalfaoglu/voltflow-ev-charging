@@ -1,4 +1,4 @@
-// Routes of the station directory feature. OWNER: Berfin (dev/berfin-ozcelik).
+// Routes of the station directory feature. OWNER: Melike (dev/melike-sahin).
 import StationDirectoryPage from './StationDirectoryPage.jsx';
 import StationDetailsPage from './StationDetailsPage.jsx';
 import { paths } from '../../lib/paths.js';

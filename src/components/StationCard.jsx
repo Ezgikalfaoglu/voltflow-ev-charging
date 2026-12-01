@@ -1,4 +1,4 @@
-// Card for one charging station in the directory. OWNER: PM (Berfin uses it in the directory).
+// Card for one charging station in the directory. OWNER: PM (Melike uses it in the directory).
 // Props:
 //   station  object from GET /api/stations (name, city, address, status, chargerCount, operationalCount,
 //            maxPowerKw, minPrice, connectorTypes)

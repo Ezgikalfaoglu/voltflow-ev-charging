@@ -57,7 +57,7 @@ Access: **Public** needs no token, **User** any signed-in account, **Customer**,
 
 After a change the page calls `notifyNotificationsChanged()` so the bell updates.
 
-## Stations (public read, Berfin)
+## Stations (public read, Melike)
 
 | Method and path | Status | Notes |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ After a change the page calls `notifyNotificationsChanged()` so the bell updates
 | `POST /reservations` | Customer | 501 | `{chargerId, startTime, endTime}` returns `201 {reservation}` and creates a `reservation_confirmed` notification and a `scheduled` session. Rules, checked in this order: valid format `400`; start in the future `400`; length 30 to 240 minutes on the 30 minute grid `400`; station active, charger operational, inside opening hours `400`/`409`; no block `409`; no overlap with a confirmed reservation `409 SLOT_UNAVAILABLE` with `details.alternatives` (>= 3 items, same shape as suggestions). The overlap check and insert run inside one `db.write`. |
 | `PATCH /reservations/:id/cancel` | Customer | 501 | Own, `confirmed` and not started only; returns `{reservation}` and a `reservation_cancelled` notification; `409` otherwise |
 
-## Charging sessions (Eda)
+## Charging sessions (Berfin)
 
 `session`: `{id, reservationId, status, startSoc, targetSoc, startedAt, endedAt, energyKwh, pricePerKwh, cost, progressPct, isSimulated, chargerId, chargerLabel, connectorType, powerKw, stationId, stationName, batteryKwh, reservationStart, reservationEnd}`
 
@@ -95,7 +95,7 @@ After a change the page calls `notifyNotificationsChanged()` so the bell updates
 | `POST /sessions/:id/stop` | Customer | 501 | Ends early, stores energy and cost, status `completed`, creates `session_completed` notification |
 | `GET /sessions/:id/progress` | User | 501 | `{status, progressPct, energyKwh, cost, durationMinutes, estimatedCompletion}` computed from elapsed real time times `SIM_SPEED`, taper above 80 percent; completes the session when it reaches the target |
 
-## Admin: stations and prices (Melike)
+## Admin: stations (Eda) and prices (Melike)
 
 | Method and path | Status | Notes |
 | --- | --- | --- |

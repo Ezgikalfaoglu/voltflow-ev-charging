@@ -1,5 +1,5 @@
-// Charging session queries. OWNER: Eda.
-// Baseline returns the values stored in the database. TODO(Eda): start/stop a session, compute the
+// Charging session queries. OWNER: Berfin.
+// Baseline returns the values stored in the database. TODO(Berfin): start/stop a session, compute the
 // simulated progress from elapsed time, complete sessions and create the completion notification.
 import { camelRow, camelRows } from '../lib/rows.js';
 
