@@ -1,7 +1,7 @@
 // Station and charger queries.
-// OWNERS: Berfin (customer-facing reads, filters) and Melike (admin create/update/delete).
-// TODO(Berfin): filters for search text, city, connector type, minimum power, "has free chargers".
-// TODO(Melike): createStation, updateStation, deleteStation (see docs/API_CONTRACTS.md for the rules).
+// OWNER: Melike (customer-facing reads and filters). The admin create/update/delete SQL lives in
+// server/services/admin/ (Eda), see docs/API_CONTRACTS.md for the rules.
+// TODO(Melike): filters for search text, city, connector type, minimum power, "has free chargers".
 import { camelRow, camelRows } from '../lib/rows.js';
 
 const STATION_LIST_SQL = `

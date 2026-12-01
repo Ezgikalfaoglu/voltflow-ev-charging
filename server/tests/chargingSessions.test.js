@@ -1,4 +1,4 @@
-// Charging session tests. OWNER: Eda (dev/turkan-eda-ulucay).
+// Charging session tests. OWNER: Berfin (dev/berfin-ozcelik).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer } from './helpers/testServer.js';
@@ -32,7 +32,7 @@ test('session history lists completed sessions with energy and cost', async () =
   assert.ok(completed.every((s) => s.energyKwh > 0 && s.cost > 0 && s.progressPct === 100));
 });
 
-// ---- Eda: implement these on dev/turkan-eda-ulucay -------------------------------------------
+// ---- Berfin: implement these on dev/berfin-ozcelik -------------------------------------------
 test.todo('POST /api/sessions/:id/start moves a scheduled session to "charging" only inside its reservation window');
 test.todo('GET /api/sessions/:id/progress returns progress, duration, energy, cost and estimated completion');
 test.todo('progress grows with elapsed time and never exceeds 100');

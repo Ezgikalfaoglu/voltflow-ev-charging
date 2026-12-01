@@ -1,4 +1,4 @@
-// Station directory tests. OWNER: Berfin (dev/berfin-ozcelik).
+// Station directory tests. OWNER: Melike (dev/melike-sahin).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer } from './helpers/testServer.js';
