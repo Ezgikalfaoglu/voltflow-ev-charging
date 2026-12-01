@@ -2,11 +2,11 @@
 
 This guide is for **Berfin Özçelik** on **macOS**. It assumes you have never used Git, Node or a terminal for a project like this. Follow it from top to bottom. Do not skip steps. If something does not work, go to section 10 and send Ezgi the message from there.
 
-Your branch: `dev/berfin-ozcelik`. Your area: station search, availability, reservations.
+Your branch: `dev/berfin-ozcelik`. Your area: charging engine, availability, reservations.
 
-You build the customer booking journey: find a station, see which time slots are free, book one without double booking, and cancel it. This is the most important part of the project, so the rules must be exact.
+You build the simulated charging engine first (other people need it), and then the customer booking journey: see which time slots are free, book one without double booking, and cancel it. The booking rules must be exact, so tests matter a lot.
 
-After you finish this guide, the long file `DEVELOPER_README.md` is your detailed reference (it has the exact rules for every feature). This file is the easy start.
+After you finish this guide, the long file `DEVELOPER_README.md` is your detailed reference (it has the exact rules for every feature). This file is the quick start.
 
 ## 1. Words you will see
 
@@ -186,64 +186,88 @@ Yellow boxes on the pages ("Starter screen") show what is missing. When you fini
 
 ## 7. Your work, step by step
 
-Do the steps in this order. Finish one step completely (works in the browser, tests pass, committed) before you start the next one. The letters like E1 or M2 are the feature names in `DEVELOPER_README.md`, where the exact rules are.
+Do the steps in this order (the day table above shows when). Finish one step completely (works in the browser, tests pass, committed) before you start the next one. The letters like B2 or M5 are the feature names in `DEVELOPER_README.md`, where the exact rules are.
+
+**The whole project must be finished in one week.** This is your plan:
+
+| Day | What |
+| --- | --- |
+| Day 1 | Setup (section 2 to 5), read this file and `DEVELOPER_README.md`. Step 1 (look around) and the first half of step 2 (charging maths with tests). |
+| Day 2 | Finish step 2 and step 3 (completion). **Open the pull request "charging engine" at the end of the day.** Eda needs it. |
+| Day 3 | Step 4 (availability grid), server side first, then the screen. |
+| Day 4 | Finish step 4. Start step 5 (create reservation, server side). |
+| Day 5 | Finish step 5 (screen). Start step 6 (alternative slots, server side). |
+| Day 6 | Finish step 6 (dialog). Step 7 (My reservations). |
+| Day 7 | Bug fixes only. Delete the yellow boxes, run all checks, last pull request. |
+
+If you fall behind, tell Ezgi the same day (not on Day 7).
 
 ### Step 1: Look around
 
 * **Files:**
   * (read only)
-* **What to do:** Sign in as Ayşe (ayse@voltflow.demo). Click Find stations, Check availability, New reservation and My reservations. The yellow boxes on each page are your to-do list.
+* **What to do:** Sign in as Ayşe (ayse@voltflow.demo). Click Charging, Find stations, Check availability, New reservation and My reservations. The yellow boxes on each page are the to-do list of the team.
 * **How to check:** In VS Code use the search icon in the left bar (or press the search shortcut: Cmd + Shift + F) and search for `StarterNotice` to see all of them.
 
-### Step 2: B3 Availability grid (server)
+### Step 2: B5 Charging engine (server)
+
+* **Files:**
+  * `server/services/charging/simulate.js` (new file)
+  * `server/services/charging/simulate.test.js` (new file)
+  * `server/services/charging/sessions.js` (new file)
+  * `server/routes/chargingSessions.js`
+  * `server/queries/sessions.js`
+  * `server/tests/chargingSessions.test.js`
+* **What to do:** Write small functions that calculate energy, cost and progress from the elapsed time, and test them first. Then add the three endpoints: start, stop and progress. Tip: `SIM_SPEED=600 npm run dev` makes a session finish in about a minute while you test.
+* **How to check:** Run `npm test`. Your new tests must be green.
+* Then commit (see section 8).
+
+### Step 3: B6 Completion and notification (server)
+
+* **Files:**
+  * `server/services/charging/sessions.js`
+  * `server/tests/chargingSessions.test.js`
+* **What to do:** When progress reaches 100 percent the session becomes completed and one notification is created, exactly once. Then open the pull request "charging engine".
+* **How to check:** A test finishes a session twice and checks that only one notification exists.
+* Then commit (see section 8).
+
+### Step 4: B1 Availability grid
 
 * **Files:**
   * `server/queries/availability.js`
   * `server/routes/availability.js`
   * `server/tests/availability.test.js`
-* **What to do:** The day grid must mark slots as past, blocked or unavailable. The screen must never offer a slot that the server would refuse.
-* **How to check:** Run `npm test`. Your new availability tests must be green.
+  * `src/features/availability/SlotAvailabilityPage.jsx`
+  * `src/components/AvailabilityCalendar.jsx`
+* **What to do:** Server: the day grid marks slots as past, blocked or unavailable. Screen: previous day, next day and Today buttons, and range selection (click start, click end). The PM already gave the calendar its new look with the little attendants, keep that part and keep the props `chargers`, `selected`, `onSelect`.
+* **How to check:** Run `npm test`. In the browser pick a range and check that the summary shows the right start, end and length.
 * Then commit (see section 8).
 
-### Step 3: B4 Create reservation (server)
+### Step 5: B2 Create reservation
 
 * **Files:**
   * `server/services/reservations/createReservation.js` (new file)
   * `server/routes/reservations.js`
   * `server/queries/reservations.js`
   * `server/tests/reservations.test.js`
-* **What to do:** Write the tests first: success, start in the past, wrong duration, overlap, back to back, two requests at once. Then the code. The overlap check and the insert must be in the same database transaction.
+  * `src/features/reservations/CreateReservationPage.jsx`
+* **What to do:** Write the tests first: success, start in the past, wrong duration, overlap, back to back, two requests at once. Then the code. The overlap check and the insert must be in the same database transaction. Then turn the read-only summary page into a form.
 * **How to check:** Run `npm test`. The "two requests at once" test must show exactly one success.
 * Then commit (see section 8).
 
-### Step 4: B5 Conflict and alternative slots (server)
+### Step 6: B3 Conflict and alternative slots
 
 * **Files:**
   * `server/services/reservations/suggestAlternatives.js` (new file)
   * `server/routes/availability.js`
   * `server/tests/reservations.test.js`
-* **What to do:** When a slot is taken the server answers 409 and gives at least three nearby free slots.
-* **How to check:** A test books a slot twice and checks that three alternatives come back.
-* Then commit (see section 8).
-
-### Step 5: B4 and B5 Create reservation (screen)
-
-* **Files:**
   * `src/features/reservations/CreateReservationPage.jsx`
-* **What to do:** Turn the read-only summary into a form. On a conflict show a dialog "That time is taken" with the alternatives as buttons.
+  * `src/features/reservations/AlternativesDialog.jsx` (new file)
+* **What to do:** When a slot is taken the server answers 409 and gives at least three nearby free slots. On the screen show a dialog "That time is taken" with the alternatives as buttons.
 * **How to check:** Book the same slot twice in two browser tabs. The second tab must show the dialog.
 * Then commit (see section 8).
 
-### Step 6: B3 Availability grid (screen)
-
-* **Files:**
-  * `src/features/availability/SlotAvailabilityPage.jsx`
-  * `src/components/AvailabilityCalendar.jsx`
-* **What to do:** Add previous day, next day and Today buttons, and range selection (click start, click end). The PM already gave the calendar its new look with the little attendants, keep that part and keep the props `chargers`, `selected`, `onSelect`.
-* **How to check:** Pick a range and check that the summary shows the right start, end and length.
-* Then commit (see section 8).
-
-### Step 7: B6 My reservations and cancel
+### Step 7: B4 My reservations and cancel
 
 * **Files:**
   * `src/features/reservations/MyReservationsPage.jsx`
@@ -252,19 +276,6 @@ Do the steps in this order. Finish one step completely (works in the browser, te
   * `server/tests/reservations.test.js`
 * **What to do:** Cancel with a confirmation, filter by status, create a notification on cancel.
 * **How to check:** Cancel a reservation, check the status and the notification.
-* Then commit (see section 8).
-
-### Step 8: B1 and B2 Stations list and details
-
-* **Files:**
-  * `src/features/stations/StationDirectoryPage.jsx`
-  * `src/features/stations/StationDetailsPage.jsx`
-  * `src/components/StationCard.jsx`
-  * `server/routes/stations.js`
-  * `server/queries/stations.js`
-  * `server/tests/stations.test.js`
-* **What to do:** Search and filters that are kept in the web address, a Reset button, and the availability shortcut and map link on the details page.
-* **How to check:** Filter, copy the address, open it in a new tab: the same filters must be there.
 * Then commit (see section 8).
 
 ## 8. Every day: the same routine
@@ -324,7 +335,7 @@ git push origin dev/berfin-ozcelik
 4. Open https://github.com/Ezgikalfaoglu/voltflow-ev-charging, click the yellow **Compare & pull request** button, fill in the template (what you built, how you tested, screenshots), and click **Create pull request**.
 5. Wait for the green check from the automatic tests (CI). Ezgi will review. If she asks for changes, make them on the same branch and push again. The PR updates by itself.
 
-Merge order in the team: Melike first, then Berfin, then Eda.
+Merge order in the team: there is no fixed order, except that Berfin's "charging engine" pull request goes first. Everybody else merges as soon as their pull request is green.
 
 ## 10. If something goes wrong
 
