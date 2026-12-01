@@ -2,11 +2,11 @@
 
 This guide is for **Melike Şahin** on **macOS**. It assumes you have never used Git, Node or a terminal for a project like this. Follow it from top to bottom. Do not skip steps. If something does not work, go to section 10 and send Ezgi the message from there.
 
-Your branch: `dev/melike-sahin`. Your area: accounts, profile, notifications, station and price administration.
+Your branch: `dev/melike-sahin`. Your area: accounts, profile, notifications, station directory and details, prices.
 
-You build the account side of the app (register, profile, notifications) and the admin tools that create stations and change prices.
+You build the account side of the app (register, profile, notifications), the station list and station details that customers use to find a charger, and the admin screen that changes prices.
 
-After you finish this guide, the long file `DEVELOPER_README.md` is your detailed reference (it has the exact rules for every feature). This file is the easy start.
+After you finish this guide, the long file `DEVELOPER_README.md` is your detailed reference (it has the exact rules for every feature). This file is the quick start.
 
 ## 1. Words you will see
 
@@ -186,7 +186,21 @@ Yellow boxes on the pages ("Starter screen") show what is missing. When you fini
 
 ## 7. Your work, step by step
 
-Do the steps in this order. Finish one step completely (works in the browser, tests pass, committed) before you start the next one. The letters like E1 or M2 are the feature names in `DEVELOPER_README.md`, where the exact rules are.
+Do the steps in this order (the day table above shows when). Finish one step completely (works in the browser, tests pass, committed) before you start the next one. The letters like B2 or M5 are the feature names in `DEVELOPER_README.md`, where the exact rules are.
+
+**The whole project must be finished in one week.** This is your plan:
+
+| Day | What |
+| --- | --- |
+| Day 1 | Setup (section 2 to 5), read this file and `DEVELOPER_README.md`. Start step 1 and step 2 (Register). |
+| Day 2 | Step 3 (Notifications). Open your first pull request (Register and Notifications). |
+| Day 3 | Step 4 (Profile). |
+| Day 4 | Step 5 (Prices). |
+| Day 5 | Step 6 (Station directory). |
+| Day 6 | Step 7 (Station details) and step 8 (all remaining tests). |
+| Day 7 | Bug fixes only. Delete the yellow boxes, run all checks, last pull request. |
+
+If you fall behind, tell Ezgi the same day (not on Day 7).
 
 ### Step 1: Warm up: read one finished example
 
@@ -230,26 +244,47 @@ Do the steps in this order. Finish one step completely (works in the browser, te
 * **How to check:** Change a name and reload the page. Try a wrong old password.
 * Then commit (see section 8).
 
-### Step 5: M4 Manage stations
-
-* **Files:**
-  * `src/features/admin/stations/ManageStationsPage.jsx`
-  * `src/features/admin/stations/StationForm.jsx` (new file)
-  * `server/routes/adminStations.js`
-  * `server/services/catalog/` (new files)
-  * `server/tests/adminStations.test.js`
-* **What to do:** Admin can create, edit and delete stations with a pop-up form. A station with chargers or reservations cannot be deleted.
-* **How to check:** Sign in as admin (admin@voltflow.demo) and try create, edit and delete. Commit after each one.
-* Then commit (see section 8).
-
-### Step 6: M5 Manage prices
+### Step 5: M4 Manage prices
 
 * **Files:**
   * `src/features/admin/pricing/ManagePricingPage.jsx`
   * `server/routes/pricing.js`
-  * `server/tests/adminStations.test.js`
+  * `server/tests/pricing.test.js`
 * **What to do:** Admin can change the price per kWh for one charger or for a whole station.
-* **How to check:** Change a price, open the station page as a customer and see the new price.
+* **How to check:** Sign in as admin (admin@voltflow.demo), change a price, open the station page as a customer and see the new price.
+* Then commit (see section 8).
+
+### Step 6: M5 Station directory
+
+* **Files:**
+  * `src/features/stations/StationDirectoryPage.jsx`
+  * `src/features/stations/StationFilters.jsx` (new file)
+  * `src/components/StationCard.jsx`
+  * `server/routes/stations.js`
+  * `server/queries/stations.js`
+  * `server/tests/stations.test.js`
+* **What to do:** Search and filters (city, connector, power, available now) that are kept in the web address, plus a Reset button. Write the API tests first.
+* **How to check:** Filter, copy the address, open it in a new tab: the same filters must be there.
+* Then commit (see section 8).
+
+### Step 7: M6 Station details
+
+* **Files:**
+  * `src/features/stations/StationDetailsPage.jsx`
+* **What to do:** Add a "Check availability" button for each charger, the opening hours, and a "View on map" link.
+* **How to check:** Open a station, click Check availability on one charger and see the availability page open.
+* Then commit (see section 8).
+
+### Step 8: M7 Remaining tests
+
+* **Files:**
+  * `server/tests/auth.test.js`
+  * `server/tests/users.test.js`
+  * `server/tests/notifications.test.js`
+  * `server/tests/stations.test.js`
+  * `server/tests/pricing.test.js`
+* **What to do:** Every line that says `test.todo(...)` in your test files becomes a real test. Add a test for every rule that says "no" (wrong input, wrong user).
+* **How to check:** Run `npm test`. In your five files there must be 0 todo and 0 fail.
 * Then commit (see section 8).
 
 ## 8. Every day: the same routine
@@ -309,7 +344,7 @@ git push origin dev/melike-sahin
 4. Open https://github.com/Ezgikalfaoglu/voltflow-ev-charging, click the yellow **Compare & pull request** button, fill in the template (what you built, how you tested, screenshots), and click **Create pull request**.
 5. Wait for the green check from the automatic tests (CI). Ezgi will review. If she asks for changes, make them on the same branch and push again. The PR updates by itself.
 
-Merge order in the team: Melike first, then Berfin, then Eda.
+Merge order in the team: there is no fixed order, except that Berfin's "charging engine" pull request goes first. Everybody else merges as soon as their pull request is green.
 
 ## 10. If something goes wrong
 

@@ -2,13 +2,13 @@
 
 # Developer guide: Melike Şahin
 
-> Accounts, profile, notifications, station and price administration. Read this file top to bottom once, then use section 10 as your daily checklist. If anything here disagrees with `docs/API_CONTRACTS.md` or the code, ask the PM before you decide.
+> Accounts, profile, notifications, station directory and details, price administration. Read this file top to bottom once, then use section 10 as your daily checklist. If anything here disagrees with `docs/API_CONTRACTS.md` or the code, ask the PM before you decide.
 
 ## 1. Developer
 
 **Melike Şahin**, full stack developer. Team: PM and QA Ezgi, Melike Şahin, Berfin Özçelik, Türkan Eda Uluçay.
 
-You own everything about **who the user is** (register, profile, password) and the two **catalogue administration** screens (stations and prices), plus the **notification centre**. Your work is the foundation other features rely on: Berfin and Eda create notifications with the helper you document, and administrators use your station and price screens to prepare the data customers book.
+You own everything about **who the user is** (register, profile, password), the **notification centre**, the **station directory and station details** that customers use to find a charger, and the **price administration** screen. Your work is the foundation other features rely on: Berfin and Eda create notifications with the helper you document, and administrators use your price screen to prepare what customers pay.
 
 ## 2. Assigned branch
 
@@ -16,16 +16,17 @@ You own everything about **who the user is** (register, profile, password) and t
 
 ## 3. Assigned features
 
-Effort: **40 points** (about one point is one focused hour including tests; the three developers have the same total).
+Effort: **39 points** (about one point is one focused hour including tests). The whole project has **one week**; the day by day plan is in section 10.
 
 | ID | Feature | Points |
 | --- | --- | --- |
 | M1 | Register | 5 |
 | M2 | Profile, password and account deletion | 6 |
 | M3 | Notification centre | 6 |
-| M4 | Manage stations | 9 |
-| M5 | Manage prices | 6 |
-| M6 | Tests and documentation for your area | 8 |
+| M4 | Manage prices | 6 |
+| M5 | Station directory search and filters | 7 |
+| M6 | Station details | 3 |
+| M7 | Tests and documentation for your area | 6 |
 
 ### M1 Register (5 points, assigned to Melike)
 
@@ -48,26 +49,33 @@ Effort: **40 points** (about one point is one focused hour including tests; the 
 * **Database operations:** `UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?`, `UPDATE ... WHERE user_id = ? AND is_read = 0`, `DELETE FROM notifications WHERE id = ? AND user_id = ?`. Notifications are in-app only. Do not write text that suggests an e-mail or push message was sent.
 * **Tests:** `notifications.test.js`: mark one, mark all, other user's notification gives 404, delete, (stretch) reminder without duplicates.
 
-### M4 Manage stations (9 points, assigned to Melike)
-
-* **Frontend:** `ManageStationsPage.jsx`: enable "Add station", Edit, Delete. Use `Modal` with a form (name, address, city, latitude, longitude, description, amenities as comma separated text or checkboxes, opening and closing time, status). Client side checks with `validators.js`, server messages under the fields. Delete uses `ConfirmDialog`; when the API answers `409 HAS_RESERVATIONS` show a toast that explains and offers "Set inactive instead". Reload the table and show a success `Toast` after each action.
-* **Backend:** `POST /api/admin/stations`, `PUT /api/admin/stations/:id`, `DELETE /api/admin/stations/:id` in `adminStations.js` (admin role is already enforced by the registry). Validate: name 2 to 80 chars and unique, address and city required, latitude -90..90, longitude -180..180, opening time before closing time (`HH:mm`), status `active` or `inactive`. Put the SQL in `server/services/catalog/stations.js` (new file, yours) and keep the route thin.
-* **Database operations:** `INSERT INTO stations`, `UPDATE stations ... WHERE id = ?`, `DELETE FROM stations WHERE id = ?` (chargers cascade; blocked by the RESTRICT foreign key when reservations exist, check first with `SELECT COUNT(*) FROM reservations r JOIN chargers c ON c.id = r.charger_id WHERE c.station_id = ?`). Duplicate name gives `409 CONFLICT`.
-* **Tests:** `adminStations.test.js`: create (and it appears in `/api/stations`), validation 400 with details, duplicate name 409, update including inactive, delete without history, delete with history gives 409.
-
-### M5 Manage prices (6 points, assigned to Melike)
+### M4 Manage prices (6 points, assigned to Melike)
 
 * **Frontend:** `ManagePricingPage.jsx`: enable "Change price" in a `Modal` (price per kWh, number input with step 0.01), plus a "Set price for whole station" action (station select and price) with a confirmation that lists how many chargers change. Table updates after saving.
-* **Backend:** `PUT /api/admin/pricing/:chargerId` and `PUT /api/admin/pricing/station/:stationId` in `pricing.js`. Price is a number greater than 0 and at most 5 with at most 2 decimals. The station update is one transaction. Sessions that already started keep their stored `price_per_kwh` snapshot (Eda writes that snapshot; do not touch `charging_sessions`).
+* **Backend:** `PUT /api/admin/pricing/:chargerId` and `PUT /api/admin/pricing/station/:stationId` in `pricing.js`. Price is a number greater than 0 and at most 5 with at most 2 decimals. The station update is one transaction. Sessions that already started keep their stored `price_per_kwh` snapshot (Berfin writes that snapshot; do not touch `charging_sessions`).
 * **Database operations:** `UPDATE chargers SET price_per_kwh = ? WHERE id = ?`, `UPDATE chargers SET price_per_kwh = ? WHERE station_id = ?`.
-* **Tests:** `adminStations.test.js` (pricing block): price change, negative and non-numeric rejected, station wide update, past session cost unchanged.
+* **Tests:** `pricing.test.js` (new file, yours; it already has the list test): price change, negative and non-numeric rejected, station wide update, past session cost unchanged.
 
-### M6 Tests and documentation for your area (8 points, assigned to Melike)
+### M5 Station directory search and filters (7 points, assigned to Melike)
+
+* **Frontend:** `StationDirectoryPage.jsx`: a filter bar with a search box (name or address), city select, connector select, minimum power select and an "available now" checkbox; sort (name, price, power); result count; a "No stations match" empty state with a **Reset filters** button. Keep the filter values in the URL (`useSearchParams`) so the page can be reloaded or shared. Debounce typing by about 300 ms.
+* **Backend:** `GET /api/stations?q=&city=&connector=&minPower=&available=1` in `stations.js`; put the SQL in `server/queries/stations.js`. `q` matches name or address, case and accent insensitive (normalise in JavaScript, because SQLite `LIKE` does not fold `ı` and `İ`). Validate `minPower` is a number and `connector` is one of the three allowed values (else 400).
+* **Database operations:** `SELECT` with parameters and `HAVING`/`EXISTS` on chargers; no writes.
+* **Tests:** `stations.test.js`: text search, connector and minimum power, city, available only.
+
+### M6 Station details (3 points, assigned to Melike)
+
+* **Frontend:** `StationDetailsPage.jsx`: a "Check availability" button per charger row that opens `paths.availability(station.id)` with that charger highlighted, opening hours shown as "Open 06:00 to 22:00", a "View on map" link built from latitude and longitude (`https://www.openstreetmap.org/?mlat=..&mlon=..`), clear message for an unknown or inactive station.
+* **Backend:** none (the endpoint exists).
+* **Database operations:** none.
+* **Tests:** Covered by `stations.test.js` (details and 404).
+
+### M7 Tests and documentation for your area (6 points, assigned to Melike)
 
 * **Frontend:** Keep the file header comments of your files up to date. Delete every `StarterNotice` you replace.
 * **Backend:** Keep `docs/developers/MELIKE.md` accurate if you change plans; tell the PM about contract changes before coding them.
 * **Database operations:** none
-* **Tests:** All `test.todo` lines in `auth.test.js`, `users.test.js`, `notifications.test.js`, `adminStations.test.js` become real tests. Add a negative test for every validation rule.
+* **Tests:** All `test.todo` lines in `auth.test.js`, `users.test.js`, `notifications.test.js`, `stations.test.js`, `pricing.test.js` become real tests. Add a negative test for every validation rule.
 
 ## 4. Files and folders you own
 
@@ -78,17 +86,21 @@ You may create, edit and delete files in these places. Adding **new** files insi
 * `src/features/auth/routes.jsx`
 * `src/features/profile/ProfilePage.jsx`
 * `src/features/notifications/NotificationCenterPage.jsx`
-* `src/features/admin/stations/ManageStationsPage.jsx`
+* `src/features/stations/StationDirectoryPage.jsx`
+* `src/features/stations/StationDetailsPage.jsx`
+* `src/features/stations/routes.jsx`
 * `src/features/admin/pricing/ManagePricingPage.jsx`
+* `src/components/StationCard.jsx`
 * `server/routes/auth.js`
 * `server/routes/users.js`
 * `server/routes/notifications.js`
-* `server/routes/adminStations.js`
+* `server/routes/stations.js`
 * `server/routes/pricing.js`
 * `server/queries/users.js`
 * `server/queries/notifications.js`
+* `server/queries/stations.js`
 * `server/services/accounts/, server/services/catalog/`
-* `server/tests/auth.test.js, users.test.js, notifications.test.js, adminStations.test.js`
+* `server/tests/auth.test.js, users.test.js, notifications.test.js, stations.test.js, pricing.test.js`
 
 `ownership.json` is the source of truth; `npm run check:ownership` enforces it.
 
@@ -101,17 +113,20 @@ You may create, edit and delete files in these places. Adding **new** files insi
 | `src/features/auth/routes.jsx` | Already registers `/login` and `/register`; normally unchanged |
 | `src/features/profile/ProfilePage.jsx` | Editing, password and delete cards (M2) |
 | `src/features/notifications/NotificationCenterPage.jsx` | Read, read all, delete, links (M3) |
-| `src/features/admin/stations/ManageStationsPage.jsx` | CRUD modals and confirmations (M4); split big parts into `StationForm.jsx` in the same folder |
-| `src/features/admin/pricing/ManagePricingPage.jsx` | Price modal and station wide price (M5) |
+| `src/features/admin/pricing/ManagePricingPage.jsx` | Price modal and station wide price (M4) |
+| `src/features/stations/StationDirectoryPage.jsx` | Filters, URL state, reset (M5) |
+| `src/components/StationCard.jsx` | Show connector chips and "n of m ready" (M5). Keep the existing props working |
+| `src/features/stations/StationDetailsPage.jsx` | Availability shortcut, hours, map link (M6) |
 | `server/routes/auth.js` | `POST /register`, optional throttling (M1) |
 | `server/routes/users.js` | Profile, password, delete (M2) |
 | `server/routes/notifications.js` | Mark read, read all, delete (M3) |
-| `server/routes/adminStations.js` | Create, update, delete (M4) |
-| `server/routes/pricing.js` | Price updates (M5) |
+| `server/routes/pricing.js` | Price updates (M4) |
+| `server/routes/stations.js` | Query parameters (M5) |
 | `server/queries/users.js` | Add `createUser`, `updateUser`, `changePassword`, `deleteUser` (or put them in `server/services/accounts/`) |
 | `server/queries/notifications.js` | Add `markRead`, `markAllRead`, `deleteNotification` |
-| `server/services/accounts/, server/services/catalog/` | New files for business logic and the optional reminder job |
-| `server/tests/auth.test.js, users.test.js, notifications.test.js, adminStations.test.js` | Turn `test.todo` into real tests |
+| `server/queries/stations.js` | Filter SQL (M5) |
+| `server/services/accounts/, server/services/catalog/` | New files for business logic, the price rules and the optional reminder job |
+| `server/tests/auth.test.js, users.test.js, notifications.test.js, stations.test.js, pricing.test.js` | Turn `test.todo` into real tests (M7) |
 | `docs/developers/MELIKE.md` | This guide (the PM copies it from `DEVELOPER_README.md`) |
 
 ## 6. React components you build or change
@@ -122,8 +137,11 @@ You may create, edit and delete files in these places. Adding **new** files insi
 | `ProfileForm` (new, in `features/profile/`) | `user`, `onSaved(user)` | `values`, `errors`, `saving` |
 | `PasswordForm` (new) | `onDone` | `values`, `errors`, `saving` |
 | `NotificationItem` (new, in `features/notifications/`) | `notification`, `onRead(id)`, `onDelete(id)` | none (stateless) |
-| `StationForm` (new, in `features/admin/stations/`) | `initial`, `onSubmit(values)`, `onCancel`, `serverErrors` | `values`, `errors`, `saving` |
 | `PriceForm` (new, in `features/admin/pricing/`) | `charger` or `station`, `onSubmit`, `onCancel` | `price`, `error` |
+| `StationDirectoryPage` | none | `filters` (from the URL), `useAsync` result |
+| `StationFilters` (new, in `features/stations/`) | `values`, `cities`, `onChange(values)`, `onReset` | local text input value (debounced) |
+| `StationCard` (shared, yours) | `station` | none |
+| `StationDetailsPage` | none (reads `:id` from the URL) | `useAsync` result |
 | Shared, from the PM (use, do not edit) | `Input`, `Select`, `Button`, `Modal`, `ConfirmDialog`, `Toast`, `DataTable`, `Badge`, `EmptyState`, `ErrorState`, `LoadingState`, `PageHeader` | n/a |
 
 ## 7. Props and state rules
@@ -168,11 +186,9 @@ Exact request and response shapes are in `docs/API_CONTRACTS.md`. Until you impl
 | PATCH | `/api/notifications/:id/read` | user | M3 |
 | PATCH | `/api/notifications/read-all` | user | M3 |
 | DELETE | `/api/notifications/:id` | user | M3 |
-| POST | `/api/admin/stations` | admin | M4 |
-| PUT | `/api/admin/stations/:id` | admin | M4 |
-| DELETE | `/api/admin/stations/:id` | admin | M4 |
-| PUT | `/api/admin/pricing/:chargerId` | admin | M5 |
-| PUT | `/api/admin/pricing/station/:stationId` | admin | M5 |
+| PUT | `/api/admin/pricing/:chargerId` | admin | M4 |
+| PUT | `/api/admin/pricing/station/:stationId` | admin | M4 |
+| GET | `/api/stations?q&city&connector&minPower&available` | public | M5 |
 
 ## 9. Database CRUD operations
 
@@ -181,34 +197,33 @@ Schema: `docs/DATABASE.md`. You do **not** change the schema; ask the PM.
 | Table | Create | Update | Delete | Read |
 | --- | --- | --- | --- | --- |
 | users | register | profile and password changes, `GET /me` | delete account | login lookup |
-| stations | M4 | M4 | M4 | list (exists) |
-| chargers (price column only) | no | M5 | no | pricing list (exists) |
+| chargers (price column only) | no | M4 | no | pricing list (exists) |
 | notifications | welcome message (optional) | mark read | delete | list, count (exist) |
+| stations, chargers | no (Eda) | no | no | M5, M6 |
 
 All writes go through `db.write((tx) => ...)`, all values through `?` parameters.
 
 ## 10. Step by step development checklist
 
-1. [ ] Run the app, sign in as the customer and the admin, click through your pages and read the `StarterNotice` boxes: they are your to-do list.
-2. [ ] Read `docs/API_CONTRACTS.md` (auth, users, notifications, admin stations, pricing) and `docs/DATABASE.md`.
-3. [ ] Read one finished example end to end: login (`LoginPage.jsx`, `auth.js` login handler, `auth.test.js`).
-4. [ ] **M1 Register:** write the failing tests first, then the API, then the form. Check in the browser and with a wrong input. Commit.
-5. [ ] **M3 Notifications** (small and independent, good second step): API, then page changes, then the bell sync. Commit.
-6. [ ] **M2 Profile:** API, forms, tests. Commit.
-7. [ ] **M4 Stations:** service file with SQL, routes, modal form, delete guard, tests. Commit after each of create, update, delete.
-8. [ ] **M5 Prices:** routes, modal, tests. Commit.
-9. [ ] Turn every remaining `test.todo` of your files into a real test or remove it with a reason in the pull request.
-10. [ ] Delete the `StarterNotice` of each finished page; run `npm test`, `npm run build`, `npm run check:ownership`.
-11. [ ] Open the pull request(s) (see section 15), including screenshots.
+The project must be finished in **one week**. The days below are your plan; if a day slips, tell the PM the same day.
+
+1. [ ] **Day 1:** Setup (see `START_HERE.md`). Run the app, sign in as the customer and the admin, click through your pages and read the `StarterNotice` boxes: they are your to-do list. Read `docs/API_CONTRACTS.md` (auth, users, notifications, stations, pricing) and `docs/DATABASE.md`. Read one finished example end to end: login (`LoginPage.jsx`, `auth.js` login handler, `auth.test.js`). Then **M1 Register:** write the failing tests first, then the API, then the form. Check in the browser and with a wrong input. Commit.
+2. [ ] **Day 2:** **M3 Notification centre:** API, then page changes, then the bell sync. Commit. Open the first pull request (M1 and M3).
+3. [ ] **Day 3:** **M2 Profile:** API, forms, tests. Commit.
+4. [ ] **Day 4:** **M4 Prices:** routes, modal, tests in `pricing.test.js`. Commit.
+5. [ ] **Day 5:** **M5 Station directory:** API filters first with tests, then the filter bar and URL state. Commit.
+6. [ ] **Day 6:** **M6 Station details**, then **M7:** turn every remaining `test.todo` of your files into a real test or remove it with a reason in the pull request.
+7. [ ] **Day 7:** Delete the `StarterNotice` of each finished page; run `npm test`, `npm run build`, `npm run check:ownership`. Walk through all your screens once after `npm run db:reset`. Open the last pull request (see section 15), including screenshots.
 
 ## 11. Acceptance criteria
 
 * **M1 Register:** A new person registers, lands on the customer dashboard and can sign in again later. Every invalid input shows a clear message beside the field. The database never contains a plain text password. `/api/auth/register` with `"role":"admin"` still creates a customer.
 * **M2 Profile, password and account deletion:** Changes persist after reload and after a server restart. A wrong current password is rejected with a field message. A deleted account can no longer sign in.
 * **M3 Notification centre:** The red bell counter and the list always agree, also after reload and after a server restart. Another account never sees or changes these rows.
-* **M4 Manage stations:** An admin can create, edit and delete stations; customers see changes in the directory immediately; a station with reservation history cannot be deleted and the UI explains why; everything survives a server restart.
-* **M5 Manage prices:** The new price shows on the station details page and in the reservation summary right away; invalid prices are refused with a clear message.
-* **M6 Tests and documentation for your area:** `npm test` shows 0 todo and 0 fail for your four files.
+* **M4 Manage prices:** The new price shows on the station details page and in the reservation summary right away; invalid prices are refused with a clear message.
+* **M5 Station directory search and filters:** Every filter combination returns the right stations, the URL reflects the filters, reset restores the full list.
+* **M6 Station details:** A customer can go from a charger row straight to its free slots.
+* **M7 Tests and documentation for your area:** `npm test` shows 0 todo and 0 fail for your five test files.
 
 ## 12. Testing
 
@@ -276,7 +291,7 @@ You can open several smaller pull requests (one per feature row) instead of one 
 * **PM owned shared files:** `package.json`, `package-lock.json`, `vite.config.js`, `index.html`, `.github/*`, `ownership.json`, `scripts/*`, `shared/*`, `server/index.js`, `server/app.js`, `server/config.js`, `server/db/*` (schema, seed, init, database layer), `server/lib/*`, `server/routes/index.js`, `src/App.jsx`, `src/main.jsx`, `src/routes/*`, `src/layouts/*`, `src/context/*`, `src/hooks/*`, `src/lib/*`, `src/styles/*`, `src/pages/*`, and every shared component that is not listed in your section.
 * **Root documents and `docs/*`** except your own guide. API changes go through the PM (`docs/API_CONTRACTS.md`).
 
-Your own area (see the table in section 4) is the only code you edit. `server/queries/stations.js` belongs to Berfin: write your station SQL in `server/services/catalog/` instead of editing it.
+Your own area (see the table in section 4) is the only code you edit. Station create, update and delete (the admin side of stations) belong to Eda: you only read stations.
 
 **Need a change in a PM file?** (new dependency, new column, new shared component, new route path, a new `paths` helper.) Message the PM with the exact change and why. The PM commits it to `main` in a small commit; you then `git merge origin/main`. Do not work around it by copying the file.
 
@@ -284,8 +299,9 @@ Your own area (see the table in section 4) is the only code you edit. `server/qu
 
 * **You depend on nobody.** Everything you need (users, notifications helper, demo data, shared components) is on `main`.
 * **Berfin and Eda depend on you only through `createNotification(tx, ...)`** in `server/lib/notifications.js`, which already exists and is owned by the PM. You do not need to change it. If you want a new notification type, ask the PM (it needs a schema change).
-* **Berfin's station directory** reads the stations you edit; test that your changes appear there.
-* **Eda's statistics** read the prices you edit.
+* **Eda's station administration** changes the stations your directory shows; test that new, edited and inactive stations appear correctly there.
+* **Berfin's charging sessions** snapshot the price you edit (M4) when a session starts.
+* **Berfin's availability page** is where your "Check availability" button (M6) leads.
 
 ## 18. Definition of Done
 
@@ -298,5 +314,5 @@ A feature row is done when **all** of this is true:
 * The matching `test.todo` lines are real, passing tests, and every rule you added has a test.
 * The `StarterNotice` for that feature is deleted, disabled buttons are enabled, and no stale `TODO` comment is left.
 * `npm test`, `npm run build` and `npm run check:ownership` pass.
-* Registration, profile and administration pages show helpful messages for every invalid input and for every server error (including 409).
+* Registration, profile, directory and price pages show helpful messages for every invalid input and for every server error (including 409).
 * You can explain every line you submit. The professor grades understanding, and plagiarism is penalised.
