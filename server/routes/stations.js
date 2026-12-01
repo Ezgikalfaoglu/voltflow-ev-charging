@@ -1,6 +1,6 @@
-// Customer-facing station directory (public read access). OWNER: Berfin (branch dev/berfin-ozcelik).
+// Customer-facing station directory (public read access). OWNER: Melike (branch dev/melike-sahin).
 // Baseline: list all active stations and show one station with its chargers.
-// TODO(Berfin): query parameters q (name/address text), city, connector, minPower, available=1
+// TODO(Melike): query parameters q (name/address text), city, connector, minPower, available=1
 //               for GET /. Keep the response shape in docs/API_CONTRACTS.md.
 import { Router } from 'express';
 import { notFound } from '../lib/errors.js';

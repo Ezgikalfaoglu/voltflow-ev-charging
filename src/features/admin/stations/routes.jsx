@@ -1,4 +1,4 @@
-// Routes of station management. OWNER: Melike (dev/melike-sahin).
+// Routes of station management. OWNER: Eda (dev/turkan-eda-ulucay).
 import ManageStationsPage from './ManageStationsPage.jsx';
 import { paths } from '../../../lib/paths.js';
 

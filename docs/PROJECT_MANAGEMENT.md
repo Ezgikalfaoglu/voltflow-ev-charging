@@ -2,7 +2,7 @@
 
 ## Roles
 
-PM and QA: Ezgi. Developers: Melike, Berfin, Eda. The PM does not implement the three slices; she reviews, merges, tests and demonstrates.
+PM and QA: Ezgi. Developers: Melike, Berfin, Eda. The PM does not implement the three slices; she reviews, merges, tests and demonstrates. The whole project is planned for **one week**.
 
 ## Branches
 
@@ -22,7 +22,7 @@ Recommended GitHub settings (see [GITHUB_SETUP.md](GITHUB_SETUP.md)): protect `m
 4. PM reviews with the definition of done below. Squash or merge commit, PM decides.
 5. After merge, everyone merges `main` into their branch.
 
-Small and frequent pull requests are welcome, not only one at the end: for example one per feature row of the effort table.
+Small and frequent pull requests are welcome, not only one at the end: for example one per feature row of the effort table. With only one week, open the first pull request on Day 2.
 
 ## Definition of done (per feature)
 
@@ -34,14 +34,19 @@ Small and frequent pull requests are welcome, not only one at the end: for examp
 * Documentation: contract changes agreed with the PM, your guide updated.
 * `npm test`, `npm run build`, `npm run check:ownership` pass.
 
-## Milestones (suggested, adjust to the course calendar)
+## Milestones (one week)
 
-| Week | Goal |
+| Day | Goal |
 | --- | --- |
-| 1 | Everyone runs the baseline, reads their guide, first pull request (one feature row) |
-| 2 | Core features merged: register, create reservation, start/stop charging, station CRUD |
-| 3 | Remaining features, conflict alternatives, statistics; PM manual tests on macOS and Windows |
-| 4 | Polish, demo rehearsal, final documentation and submission |
+| 1 | Everyone installs, runs the baseline, reads the guide and starts the first feature |
+| 2 | First pull requests: register, stations administration, charging engine (the engine is needed by others) |
+| 3 | Notification centre, profile, chargers administration, availability grid in progress |
+| 4 | Prices, time slot blocks, reservation administration, create reservation (server side) |
+| 5 | Station directory, create reservation page, conflict alternatives, statistics, charging page starts |
+| 6 | All features merged or in review; PM runs the demo script and manual tests on macOS and Windows |
+| 7 | Bug fixes only, final documentation, demo rehearsal and submission |
+
+Day by day tasks per person are in [TASK_DISTRIBUTION.md](TASK_DISTRIBUTION.md). Short daily check-in (5 minutes, chat is enough): what I finished, what I do today, what blocks me.
 
 ## Risks and decisions
 
@@ -52,7 +57,8 @@ Small and frequent pull requests are welcome, not only one at the end: for examp
 | Merge conflicts | Ownership file, check script, feature folders, route registry |
 | Demo data looks stale | `npm run db:reset` before every demo |
 | Time zone mismatch between server and browser | Documented assumption, both run on the demo laptop |
-| A developer falls behind | Slices are independent; PM can reassign a row of the effort table, update `ownership.json` in a PM pull request |
+| A developer falls behind | Slices are mostly independent; PM can reassign a row of the effort table, update `ownership.json` in a PM pull request |
+| The charging engine is late | The charging page and dashboards (E6, E7) work against the seeded sessions until it is merged |
 | Lost database | The file is disposable demo data; `npm run db:reset` recreates it |
 
 ## Communication

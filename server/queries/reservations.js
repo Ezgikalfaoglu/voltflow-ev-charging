@@ -1,6 +1,6 @@
-// Reservation queries. OWNERS: Berfin (customer side) and Eda (admin overview).
+// Reservation queries. OWNER: Berfin. The admin overview (Eda) reads through listAllReservations
+// and writes its status changes from server/services/admin/.
 // TODO(Berfin): createReservation (with conflict check inside db.write), cancelReservation.
-// TODO(Eda): listAllReservations filters/pagination, updateReservationStatus.
 import { camelRow, camelRows } from '../lib/rows.js';
 
 const RESERVATION_SQL = `

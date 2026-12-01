@@ -17,14 +17,16 @@ test('branches map to owners', () => {
 test('files map to owners and unknown files belong to the PM', () => {
   assert.equal(ownerOfFile(config, 'src/features/reservations/MyReservationsPage.jsx'), 'berfin');
   assert.equal(ownerOfFile(config, 'server/routes/pricing.js'), 'melike');
-  assert.equal(ownerOfFile(config, 'server/queries/sessions.js'), 'eda');
+  assert.equal(ownerOfFile(config, 'server/queries/sessions.js'), 'berfin')
+  assert.equal(ownerOfFile(config, 'src/features/stations/StationDirectoryPage.jsx'), 'melike')
+  assert.equal(ownerOfFile(config, 'server/routes/adminStations.js'), 'eda');
   assert.equal(ownerOfFile(config, 'src/routes/registry.jsx'), 'pm');
   assert.equal(ownerOfFile(config, 'server/db/schema.sql'), 'pm');
   assert.equal(ownerOfFile(config, 'package.json'), 'pm');
 });
 
 test('a developer may edit own files and add new files in own folders', () => {
-  const files = ['src/features/stations/StationFilters.jsx', 'server/services/reservations/conflicts.js', 'server/tests/reservations.test.js'];
+  const files = ['src/features/availability/DayNavigator.jsx', 'server/services/reservations/conflicts.js', 'server/tests/reservations.test.js'];
   assert.deepEqual(findViolations(config, 'dev/berfin-ozcelik', files), []);
 });
 
@@ -45,5 +47,5 @@ test('DEVELOPER_README.md is allowed on every branch', () => {
 
 test('PM branches may change anything, unknown branches nothing', () => {
   assert.deepEqual(findViolations(config, 'main', ['package.json']), []);
-  assert.equal(findViolations(config, 'typo-branch', ['src/features/stations/StationDirectoryPage.jsx']).length, 1);
+  assert.equal(findViolations(config, 'typo-branch', ['src/features/availability/SlotAvailabilityPage.jsx']).length, 1);
 });
