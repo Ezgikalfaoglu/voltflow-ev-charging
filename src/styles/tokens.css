@@ -1,0 +1,104 @@
+/* Design tokens (CSS variables). OWNER: PM.
+   Every colour, size and radius in the app comes from here. Feature CSS must use these
+   variables and must not hard-code colours. Changing a token needs a PM-reviewed pull request. */
+:root {
+  /* Brand: deep navy ink on an ice-blue page with an emerald green accent */
+  --navy-950: #04122a;
+  --navy-900: #0a1f44;
+  --navy-800: #12305f;
+  --navy-700: #1b4a8a;
+  --navy-600: #2a62ad;
+  --teal-500: #2be59e;
+  --teal-600: #14b87d;
+  --teal-700: #0f9a68;
+  --teal-800: #0a7d56; /* readable green for text on white */
+  --teal-100: #cdf7e4;
+  --teal-50: #eafbf3;
+
+  /* Neutrals */
+  --grey-50: #eaf3f6;
+  --grey-100: #e2edf2;
+  --grey-200: #d3e1ea;
+  --grey-300: #b9cbd8;
+  --grey-400: #8aa0b5;
+  --grey-500: #566b85;
+  --grey-600: #3b5373;
+  --grey-700: #2a4163;
+  --grey-900: #0a1f44;
+  --white: #ffffff;
+
+  /* Status colours */
+  --success: #12b76a;
+  --success-bg: #e3f8ee;
+  --success-text: #067647;
+  --warning: #f79009;
+  --warning-bg: #fff3dc;
+  --warning-text: #93500a;
+  --danger: #e5484d;
+  --danger-bg: #fdeaea;
+  --danger-text: #b42318;
+  --info: #2e90fa;
+  --info-bg: #e5f1ff;
+  --info-text: #175cd3;
+
+  /* Semantic aliases (use these in components) */
+  --color-bg: var(--grey-50);
+  --color-surface: var(--white);
+  --color-glass: rgb(255 255 255 / 0.74);
+  --color-text: var(--grey-900);
+  --color-text-muted: var(--grey-500);
+  --color-border: rgb(10 31 68 / 0.14);
+  --color-primary: var(--navy-900);
+  --color-accent: var(--teal-500);
+  --color-link: var(--teal-800);
+  --color-focus: #1a73e8;
+
+  /* Slot calendar states */
+  --slot-free: rgb(43 229 158 / 0.18);
+  --slot-free-border: var(--teal-600);
+  --slot-booked: rgb(10 31 68 / 0.1);
+  --slot-blocked: var(--warning-bg);
+  --slot-past: var(--grey-100);
+  --slot-selected: var(--navy-900);
+
+  /* Typography */
+  --font-display: 'Bricolage Grotesque', 'Hanken Grotesk', system-ui, sans-serif;
+  --font-sans: 'Hanken Grotesk', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --text-xs: 0.78rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.15rem;
+  --text-xl: 1.4rem;
+  --text-2xl: 1.8rem;
+  --text-3xl: 2.4rem;
+  --text-hero: clamp(2.2rem, 5vw, 3.6rem);
+
+  /* Spacing scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+
+  /* Shape and depth */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 999px;
+  --shadow-sm: 0 1px 2px rgb(10 31 68 / 0.06), 0 8px 20px -14px rgb(10 31 68 / 0.35);
+  --shadow-md: 0 14px 34px -20px rgb(10 31 68 / 0.4);
+  --shadow-lg: 0 18px 48px rgb(7 20 39 / 0.18);
+
+  /* Layout */
+  --sidebar-width: 264px;
+  --topbar-height: 64px;
+  --content-max: 1180px;
+  --transition: 160ms ease;
+
+  /* Page backdrop: ice blue with a soft green glow (top right) and a soft blue glow (bottom left) */
+  --page-bg: radial-gradient(900px 520px at 90% -6%, rgb(43 229 158 / 0.26), transparent 60%), radial-gradient(800px 560px at -6% 108%, rgb(70 130 230 / 0.2), transparent 60%), #eaf3f6;
+}
