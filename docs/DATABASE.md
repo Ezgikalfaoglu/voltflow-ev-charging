@@ -20,7 +20,7 @@ chargers 1---* availability_blocks
 
 ## Referential integrity
 
-* Deleting a station deletes its chargers (CASCADE) but is **blocked** while reservations exist, because `reservations.charger_id` is `ON DELETE RESTRICT`. The admin UI must explain this instead of failing silently (Melike).
+* Deleting a station deletes its chargers (CASCADE) but is **blocked** while reservations exist, because `reservations.charger_id` is `ON DELETE RESTRICT`. The admin UI must explain this instead of failing silently (Eda).
 * Deleting a user deletes their reservations, sessions and notifications.
 * Notification `reservation_id` becomes NULL if the reservation disappears.
 

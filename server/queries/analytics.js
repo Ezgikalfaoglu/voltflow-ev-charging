@@ -1,4 +1,4 @@
-// Admin analytics and admin charger queries. OWNER: Eda.
+// Admin analytics and admin charger queries. OWNER: Eda (admin write logic can also go to server/services/admin/).
 // Baseline: headline numbers and a per-day reservation count.
 // TODO(Eda): usage per station and per charger, utilisation %, revenue by day, peak hours,
 //            charger CRUD, availability blocks CRUD.

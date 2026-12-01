@@ -11,19 +11,19 @@ Source: CENG 475 Projects Fall (Project 4) and the project evaluation form. Stat
 | FR-03 | Register a customer account with validation and duplicate e-mail handling | Branch (form and API are placeholders) | Melike |
 | FR-04 | Unauthorized (403) and not found (404) pages | Main | PM |
 | FR-05 | Customer dashboard with upcoming reservations and totals | Main (read-only), live session shortcut on branch | Eda |
-| FR-06 | Station directory with search and filters | Main (list only), filters on branch | Berfin |
-| FR-07 | Station details with chargers, connectors, power, price, status | Main (details); per-charger shortcut on branch | Berfin |
+| FR-06 | Station directory with search and filters | Main (list only), filters on branch | Melike |
+| FR-07 | Station details with chargers, connectors, power, price, status | Main (details); per-charger shortcut on branch | Melike |
 | FR-08 | Slot availability grid per charger and day | Main (free and booked), blocked/past/range selection on branch | Berfin |
 | FR-09 | Create a reservation | Branch | Berfin |
 | FR-10 | No overlapping reservations on one charger | Branch (database index and `overlaps()` helper ready) | Berfin |
 | FR-11 | Reservations only in the future | Branch | Berfin |
 | FR-12 | On conflict offer at least 3 alternative slots | Branch | Berfin |
 | FR-13 | My reservations with upcoming and past, cancel | Main (list), cancel on branch | Berfin |
-| FR-14 | Charging session tracking, clearly simulated | Main (stored values), live engine on branch | Eda |
+| FR-14 | Charging session tracking, clearly simulated | Main (stored values), live engine on branch (Berfin), charging page (Eda) | Berfin, Eda |
 | FR-15 | Notification centre with persisted in-app notifications, read and unread | Main (list), mark read and delete on branch | Melike |
 | FR-16 | Profile and vehicle details, change password | Main (view), editing on branch | Melike |
 | FR-17 | Admin dashboard | Main (numbers and chart), live lists on branch | Eda |
-| FR-18 | Manage stations (create, edit, delete) | Main (list), CRUD on branch | Melike |
+| FR-18 | Manage stations (create, edit, delete) | Main (list), CRUD on branch | Eda |
 | FR-19 | Manage chargers and time slots (including blocking windows) | Main (list), CRUD and blocks on branch | Eda |
 | FR-20 | Manage prices | Main (list), editing on branch | Melike |
 | FR-21 | Manage all reservations | Main (list and filter), status change on branch | Eda |
@@ -69,9 +69,9 @@ Tick when verified on the final merged `main` (PM). Evidence is the test or manu
 | FR-05, FR-17, FR-22 | `DEMO_SCRIPT` steps 2, 14 | baseline: numbers yes |
 | FR-06 to FR-08 | `stations.test.js`, `availability.test.js`, steps 4, 5 | baseline: lists and grid yes |
 | FR-09 to FR-13 | `reservations.test.js` (todo tests become real), steps 6 to 8 | after Berfin merge |
-| FR-14 | `chargingSessions.test.js`, step 9 | after Eda merge |
+| FR-14 | `chargingSessions.test.js`, step 9 | after Berfin merge |
 | FR-15, FR-16, FR-03 | `notifications.test.js`, `users.test.js`, `auth.test.js` | after Melike merge |
-| FR-18, FR-20 | `adminStations.test.js`, step 12 | after Melike merge |
+| FR-18, FR-20 | `adminStations.test.js` (Eda), `pricing.test.js` (Melike), step 12 | after Eda and Melike merge |
 | FR-19, FR-21 | `adminOps.test.js`, steps 12, 13 | after Eda merge |
 | NFR-01 | Setup guides on a clean macOS and a clean Windows machine | PM manual |
 | NFR-03 | `persistence.test.js` | baseline: yes |

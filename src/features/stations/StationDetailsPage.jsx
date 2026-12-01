@@ -1,6 +1,6 @@
-// One station with its chargers. OWNER: Berfin (dev/berfin-ozcelik).
+// One station with its chargers. OWNER: Melike (dev/melike-sahin).
 // Baseline on main: station facts, amenities and a read-only charger table.
-// TODO(Berfin): per-charger "Check availability" button that opens the availability page with the
+// TODO(Melike): per-charger "Check availability" button that opens the availability page with the
 //               charger preselected, opening hours display, a map link built from latitude/longitude,
 //               "not found" state with a way back to the directory.
 import { useParams } from 'react-router-dom';
@@ -16,7 +16,7 @@ import { useAsync } from '../../hooks/useAsync.js';
 import { api } from '../../lib/api.js';
 import { formatPrice } from '../../lib/format.js';
 import { paths } from '../../lib/paths.js';
-import { BERFIN } from '../../../shared/owners.js';
+import { MELIKE } from '../../../shared/owners.js';
 
 const COLUMNS = [
   { key: 'label', header: 'Charger', sortable: true },
@@ -53,7 +53,7 @@ export default function StationDetailsPage() {
           </>
         }
       />
-      <StarterNotice owner={BERFIN} todo={['Per-charger availability shortcut', 'Opening hours and map link']} />
+      <StarterNotice owner={MELIKE} todo={['Per-charger availability shortcut', 'Opening hours and map link']} />
 
       <div className="grid grid--2" style={{ marginBottom: 'var(--space-5)' }}>
         <section className="card card__body">

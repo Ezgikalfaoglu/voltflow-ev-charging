@@ -1,7 +1,7 @@
-// Manage charging stations. OWNER: Melike (dev/melike-sahin).
+// Manage charging stations. OWNER: Eda (dev/turkan-eda-ulucay).
 // Baseline on main: read-only list of every station. Add / edit / delete are disabled until the
 // API endpoints are implemented.
-// TODO(Melike): add / edit station in a <Modal> (name, address, city, coordinates, opening hours,
+// TODO(Eda): add / edit station in a <Modal> (name, address, city, coordinates, opening hours,
 //               amenities, status) with validation, delete with <ConfirmDialog> (refuse when future
 //               reservations exist), toasts, reload after saving.
 import Button from '../../../components/Button.jsx';
@@ -13,7 +13,7 @@ import StarterNotice from '../../../components/StarterNotice.jsx';
 import { StatusBadge } from '../../../components/Badge.jsx';
 import { useAsync } from '../../../hooks/useAsync.js';
 import { api } from '../../../lib/api.js';
-import { MELIKE } from '../../../../shared/owners.js';
+import { EDA } from '../../../../shared/owners.js';
 
 const COLUMNS = [
   { key: 'name', header: 'Station', sortable: true },
@@ -38,7 +38,7 @@ export default function ManageStationsPage() {
   return (
     <>
       <PageHeader title="Stations" subtitle="Create and maintain charging stations." actions={<Button variant="accent" icon="plus" disabled>Add station</Button>} />
-      <StarterNotice owner={MELIKE} todo={['Add and edit stations with validation', 'Delete with confirmation', 'Toasts and reload']} />
+      <StarterNotice owner={EDA} todo={['Add and edit stations with validation', 'Delete with confirmation', 'Toasts and reload']} />
       {loading && <LoadingState label="Loading stations..." />}
       {error && <ErrorState error={error} onRetry={reload} />}
       {data && <DataTable columns={COLUMNS} rows={data.stations} caption="All stations" searchable searchPlaceholder="Search stations..." />}

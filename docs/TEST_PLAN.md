@@ -17,15 +17,15 @@ Test files are grouped by owner. A `test.todo(...)` line is a placeholder that s
 | Customer registration | `auth.test.js` | todo (Melike) |
 | Login success and failure | `auth.test.js` | real |
 | Unauthorized route access | `authorization.test.js` | real |
-| Station listing | `stations.test.js` | real (filters todo, Berfin) |
-| Station CRUD | `adminStations.test.js` | list real, create/update/delete todo (Melike) |
+| Station listing | `stations.test.js` | real (filters todo, Melike) |
+| Station CRUD | `adminStations.test.js` | list real, create/update/delete todo (Eda) |
 | Slot availability | `availability.test.js` | real for free and booked (blocked/past todo, Berfin) |
 | Successful reservation | `reservations.test.js` | todo (Berfin) |
 | Reservation conflict prevention | `reservations.test.js` | todo (Berfin); `shared/time.test.js` tests `overlaps()` |
 | Alternative slot suggestion | `availability.test.js`, `reservations.test.js` | todo (Berfin) |
 | Reservation cancellation | `reservations.test.js` | todo (Berfin) |
-| Charging progress | `chargingSessions.test.js` | todo (Eda) |
-| Charging session completion | `chargingSessions.test.js` | todo (Eda) |
+| Charging progress | `chargingSessions.test.js` | todo (Berfin) |
+| Charging session completion | `chargingSessions.test.js` | todo (Berfin) |
 | Admin-only operations | `authorization.test.js` | real (every `/api/admin` route refuses customers and guests) |
 | Notification updates | `notifications.test.js` | list and unread count real, mark read todo (Melike) |
 | Data persistence after restart | `persistence.test.js` | real (write, restart, read; no re-seeding; `database.test.js` adds rollback, serialised parallel writes, second opener refused) |
@@ -57,11 +57,11 @@ Run each block once in Chrome and once in Edge, with a fresh database (`npm run 
 
 Create a reservation, then try the same slot again: expect the warning and at least three alternatives, choose one, check **My reservations**, cancel one with the confirmation dialog, check that a notification appeared.
 
-### M4 Charging (after Eda merges)
+### M4 Charging (after Berfin and Eda merge)
 
 Open **Charging**. Start the session. Expect live progress with the "Simulation" label. Stop it or let it finish. Expect a completion notification.
 
-### M5 Admin (after Melike and Eda merge)
+### M5 Admin (after Melike, Berfin and Eda merge)
 
 Create, edit, delete a station (and see the refusal for one with history). Change a price. Block a time window and check it appears as blocked in the customer grid. Review statistics.
 
