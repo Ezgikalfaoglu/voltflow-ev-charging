@@ -2,6 +2,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEMO_ACCOUNTS, startTestServer } from './helpers/testServer.js';
+import { completeExpiredSessions } from '../services/charging/sessions.js';
 import { addMinutes, nowLocalIso } from '../../shared/time.js';
 
 let t;
@@ -37,11 +38,16 @@ function useSessionClock(context) {
   context.mock.timers.enable({ apis: ['Date'], now: new Date(2030, 5, 15, 12, 0, 25, 250) });
 }
 
-function makeScheduledSession({ startsIn = 0, endsIn = 30 } = {}) {
+function makeScheduledSession({
+  startsIn = 0,
+  endsIn = 30,
+  customerEmail = DEMO_ACCOUNTS.customer.email,
+  chargerLabel = 'A1',
+} = {}) {
   const now = nowLocalIso();
   return t.db.write((tx) => {
-    const customer = tx.get('SELECT id FROM users WHERE email = ?', [DEMO_ACCOUNTS.customer.email]);
-    const charger = tx.get('SELECT id FROM chargers WHERE station_id = ? AND label = ?', [1, 'A1']);
+    const customer = tx.get('SELECT id FROM users WHERE email = ?', [customerEmail]);
+    const charger = tx.get('SELECT id FROM chargers WHERE station_id = ? AND label = ?', [1, chargerLabel]);
     const { lastInsertRowid: reservationId } = tx.run(
       'INSERT INTO reservations (user_id, charger_id, start_time, end_time) VALUES (?, ?, ?, ?)',
       [customer.id, charger.id, addMinutes(now, startsIn), addMinutes(now, endsIn)]
@@ -211,4 +217,84 @@ test('only the owner can start, stop or request progress for a charging session'
   assert.equal((await progress(id, otherCustomer)).status, 403);
   assert.equal((await progress(id, admin)).status, 403);
   assert.equal((await t.request('GET', `/api/sessions/${id}`, { token: admin })).status, 200);
+});
+
+test('reading an expired session finalizes its energy, reservation and notification once', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const other = await t.loginCustomer({ email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password });
+  const { id, reservationId } = await makeScheduledSession({ endsIn: 1 });
+  const reservationEnd = addMinutes(nowLocalIso(), 1);
+  context.mock.timers.tick(30_000);
+  assert.equal((await start(id, token)).status, 200);
+
+  context.mock.timers.tick(60_000);
+  assert.equal((await t.request('GET', `/api/sessions/${id}`, { token: other })).status, 403);
+  assert.equal(completionCount(reservationId), 0);
+  const reads = await Promise.all([
+    t.request('GET', `/api/sessions/${id}`, { token }),
+    t.request('GET', `/api/sessions/${id}`, { token }),
+  ]);
+  for (const { status, body } of reads) {
+    assert.equal(status, 200);
+    assert.equal(body.session.status, 'completed');
+    assert.equal(body.session.endedAt, reservationEnd);
+    assert.equal(body.session.energyKwh, 7.125);
+    assert.equal(body.session.cost, 3.92);
+  }
+  assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
+  assert.equal(completionCount(reservationId), 1);
+});
+
+test('session history closes expired charging sessions only for the signed-in customer', async (context) => {
+  useSessionClock(context);
+  const otherAccount = { email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password };
+  const owner = await t.loginCustomer();
+  const other = await t.loginCustomer(otherAccount);
+  const expired = await makeScheduledSession({ endsIn: 1 });
+  const missed = await makeScheduledSession({ endsIn: 1, chargerLabel: 'B1' });
+  const otherExpired = await makeScheduledSession({ endsIn: 1, chargerLabel: 'A2', customerEmail: otherAccount.email });
+  assert.equal((await start(expired.id, owner)).status, 200);
+  assert.equal((await start(otherExpired.id, other)).status, 200);
+
+  context.mock.timers.tick(34_750);
+  const { status, body } = await t.request('GET', '/api/sessions', { token: owner });
+  assert.equal(status, 200);
+  assert.equal(body.sessions.find((session) => session.id === expired.id).status, 'completed');
+  assert.equal(body.sessions.find((session) => session.id === missed.id).status, 'scheduled');
+  assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [otherExpired.id]).status, 'charging');
+  assert.equal(completionCount(expired.reservationId), 1);
+  assert.equal(completionCount(missed.reservationId), 0);
+  assert.equal(completionCount(otherExpired.reservationId), 0);
+
+  const active = await t.request('GET', '/api/sessions/active', { token: other });
+  assert.equal(active.status, 200);
+  assert.equal(active.body.session, null);
+  assert.equal(completionCount(otherExpired.reservationId), 1);
+});
+
+test('the expiry sweep works across customers on a reopened database before any API read', async (context) => {
+  useSessionClock(context);
+  const otherAccount = { email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password };
+  const owner = await t.loginCustomer();
+  const other = await t.loginCustomer(otherAccount);
+  const first = await makeScheduledSession({ endsIn: 1 });
+  const second = await makeScheduledSession({ endsIn: 1, chargerLabel: 'A2', customerEmail: otherAccount.email });
+  const ongoing = await makeScheduledSession({ chargerLabel: 'B1' });
+  assert.equal((await start(first.id, owner)).status, 200);
+  assert.equal((await start(second.id, other)).status, 200);
+  assert.equal((await start(ongoing.id, owner)).status, 200);
+
+  context.mock.timers.tick(60_000);
+  await t.restart();
+  await completeExpiredSessions(t.db);
+  await completeExpiredSessions(t.db);
+
+  for (const { id, reservationId } of [first, second]) {
+    assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [id]).status, 'completed');
+    assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
+    assert.equal(completionCount(reservationId), 1);
+  }
+  assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [ongoing.id]).status, 'charging');
+  assert.equal(completionCount(ongoing.reservationId), 0);
 });

@@ -26,6 +26,16 @@ export const getSession = (db, id) => shape(db.get(`${SESSION_SQL} WHERE cs.id =
 export const getActiveSessionForUser = (db, userId) =>
   shape(db.get(`${SESSION_SQL} WHERE r.user_id = ? AND cs.status = 'charging' ORDER BY cs.started_at DESC LIMIT 1`, [userId]));
 
+export function listExpiredChargingSessions(db, cutoff, { userId = null, sessionId = null } = {}) {
+  return db.all(
+    `${SESSION_SQL}
+      WHERE cs.status = 'charging' AND r.end_time <= ?
+        AND (? IS NULL OR r.user_id = ?)
+        AND (? IS NULL OR cs.id = ?)`,
+    [cutoff, userId, userId, sessionId, sessionId]
+  ).map(shape);
+}
+
 export const countSessionsByStatus = (db) => camelRows(db.all('SELECT status, COUNT(*) AS count FROM charging_sessions GROUP BY status'));
 
 export function saveSessionStart(tx, id, { startedAt, pricePerKwh, updatedAt }) {

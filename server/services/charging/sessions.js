@@ -4,7 +4,13 @@ import { config } from '../../config.js';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import { createNotification } from '../../lib/notifications.js';
 import { getCharger } from '../../queries/stations.js';
-import { completeSessionReservation, getSession, saveSessionProgress, saveSessionStart } from '../../queries/sessions.js';
+import {
+  completeSessionReservation,
+  getSession,
+  listExpiredChargingSessions,
+  saveSessionProgress,
+  saveSessionStart,
+} from '../../queries/sessions.js';
 import { simulateCharging } from './simulate.js';
 
 // The demo has one vehicle power limit, as in the seeded live session.
@@ -83,6 +89,20 @@ function completeSession(tx, session, progress, now) {
     reservationId: session.reservationId,
   });
   return getSession(tx, session.id);
+}
+
+// Startup sweeps all sessions. Session reads pass an owner or a session ID.
+export function completeExpiredSessions(db, filters) {
+  const now = new Date();
+  const cutoff = toLocalIso(now);
+  if (listExpiredChargingSessions(db, cutoff, filters).length === 0) return;
+
+  return db.write((tx) => {
+    // Check again in the transaction in case a stop or progress request completed a session.
+    for (const session of listExpiredChargingSessions(tx, cutoff, filters)) {
+      completeSession(tx, session, calculateProgress(session, now), now);
+    }
+  });
 }
 
 function progressResponse({ status, progressPct, energyKwh, cost, isSimulated }, durationMinutes, estimatedCompletion) {

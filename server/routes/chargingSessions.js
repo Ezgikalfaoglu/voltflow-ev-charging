@@ -4,7 +4,12 @@ import { Router } from 'express';
 import { forbidden, notFound } from '../lib/errors.js';
 import { parseId } from '../lib/validate.js';
 import { getActiveSessionForUser, getSession, listSessionsForUser } from '../queries/sessions.js';
-import { getChargingProgress, startChargingSession, stopChargingSession } from '../services/charging/sessions.js';
+import {
+  completeExpiredSessions,
+  getChargingProgress,
+  startChargingSession,
+  stopChargingSession,
+} from '../services/charging/sessions.js';
 import { ROLES } from '../../shared/constants.js';
 
 const router = Router();
@@ -23,20 +28,28 @@ function requireChargingCustomer(req, res, next) {
   next();
 }
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
+  await completeExpiredSessions(req.db, { userId: req.user.id });
   res.json({ sessions: listSessionsForUser(req.db, req.user.id).map(sessionResponse) });
 });
 
 // Declared before "/:id" so "active" is not read as an id.
-router.get('/active', (req, res) => {
+router.get('/active', async (req, res) => {
+  await completeExpiredSessions(req.db, { userId: req.user.id });
   res.json({ session: sessionResponse(getActiveSessionForUser(req.db, req.user.id)) });
 });
 
-router.get('/:id', (req, res) => {
-  const session = getSession(req.db, parseId(req.params.id));
+router.get('/:id', async (req, res) => {
+  const id = parseId(req.params.id);
+  let session = getSession(req.db, id);
   if (!session) throw notFound('Charging session');
-  if (session.userId !== req.user.id && req.user.role !== 'admin') {
+  if (session.userId !== req.user.id && req.user.role !== ROLES.ADMIN) {
     throw forbidden('You can only view your own charging sessions.');
+  }
+  if (session.status === 'charging') {
+    await completeExpiredSessions(req.db, { sessionId: id });
+    session = getSession(req.db, id);
+    if (!session) throw notFound('Charging session');
   }
   res.json({ session: sessionResponse(session) });
 });
