@@ -1,0 +1,67 @@
+.availability-filters .field__control {
+  block-size: 3rem;
+}
+
+.availability-calendar {
+  --availability-label-width: 14rem;
+}
+
+.availability-calendar .avail__grid {
+  min-inline-size: 0;
+  grid-template-columns: max-content;
+  scroll-padding-inline-start: calc(var(--availability-label-width) + var(--space-2));
+}
+
+.availability-calendar .avail__hours {
+  margin-inline-start: 0;
+}
+
+.availability-calendar .avail__hours::before {
+  content: '';
+  flex: 0 0 var(--availability-label-width);
+}
+
+.availability-calendar .avail__label {
+  inline-size: var(--availability-label-width);
+}
+
+.availability-calendar .avail__hours::before,
+.availability-calendar .avail__label {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 74%, var(--color-bg));
+}
+
+.availability-calendar .avail__label > :last-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.availability-calendar .avail__label span {
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .availability-calendar {
+    --availability-label-width: 9rem;
+  }
+
+  .availability-calendar .avail__label {
+    gap: var(--space-2);
+  }
+
+  .availability-calendar .avail__label strong {
+    font-size: var(--text-sm);
+  }
+
+  .availability-calendar .avail__who {
+    inline-size: 3rem;
+  }
+
+  .availability-calendar .avail__who .att-wrap {
+    inline-size: 2.75rem;
+    block-size: 3.5rem;
+  }
+}
