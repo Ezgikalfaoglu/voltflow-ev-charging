@@ -1,6 +1,4 @@
-// Charging session queries. OWNER: Berfin.
-// Baseline returns the values stored in the database. TODO(Berfin): start/stop a session, compute the
-// simulated progress from elapsed time, complete sessions and create the completion notification.
+// Reads and writes for simulated charging sessions. OWNER: Berfin.
 import { camelRow, camelRows } from '../lib/rows.js';
 
 const SESSION_SQL = `
@@ -28,4 +26,40 @@ export const getSession = (db, id) => shape(db.get(`${SESSION_SQL} WHERE cs.id =
 export const getActiveSessionForUser = (db, userId) =>
   shape(db.get(`${SESSION_SQL} WHERE r.user_id = ? AND cs.status = 'charging' ORDER BY cs.started_at DESC LIMIT 1`, [userId]));
 
+export function listExpiredChargingSessions(db, cutoff, { userId = null, sessionId = null } = {}) {
+  return db.all(
+    `${SESSION_SQL}
+      WHERE cs.status = 'charging' AND r.end_time <= ?
+        AND (? IS NULL OR r.user_id = ?)
+        AND (? IS NULL OR cs.id = ?)`,
+    [cutoff, userId, userId, sessionId, sessionId]
+  ).map(shape);
+}
+
 export const countSessionsByStatus = (db) => camelRows(db.all('SELECT status, COUNT(*) AS count FROM charging_sessions GROUP BY status'));
+
+export function saveSessionStart(tx, id, { startedAt, pricePerKwh, updatedAt }) {
+  const { changes } = tx.run(
+    `UPDATE charging_sessions
+        SET status = 'charging', started_at = ?, price_per_kwh = ?, updated_at = ?
+      WHERE id = ? AND EXISTS (
+        SELECT 1 FROM reservations
+         WHERE id = charging_sessions.reservation_id AND status = 'confirmed'
+      )`,
+    [startedAt, pricePerKwh, updatedAt, id]
+  );
+  return changes === 1;
+}
+
+export function saveSessionProgress(tx, id, { status, endedAt, energyKwh, progressPct, cost, updatedAt }) {
+  tx.run(
+    `UPDATE charging_sessions
+        SET status = ?, ended_at = ?, energy_kwh = ?, progress_pct = ?, cost = ?, updated_at = ?
+      WHERE id = ?`,
+    [status, endedAt, energyKwh, progressPct, cost, updatedAt, id]
+  );
+}
+
+export function completeSessionReservation(tx, reservationId) {
+  tx.run("UPDATE reservations SET status = 'completed' WHERE id = ? AND status = 'confirmed'", [reservationId]);
+}
