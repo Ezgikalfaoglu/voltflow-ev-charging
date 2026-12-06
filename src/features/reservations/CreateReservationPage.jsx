@@ -1,9 +1,9 @@
 // Create a reservation. OWNER: Berfin (dev/berfin-ozcelik).
 // A form with station, charger, date, start time and end time. The availability page can prefill
 // it through the URL (?station=1&charger=2&start=...&end=...).
-// State: `values` (the five fields), `errors` (one message per wrong field) and `submitting`
-// (true while the request is running, so the button cannot be pressed twice).
-// TODO(Berfin, B3): on 409 SLOT_UNAVAILABLE show the alternatives from err.details.alternatives as buttons.
+// State: `values` (the five fields), `errors` (one message per wrong field), `submitting`
+// (true while the request is running, so the button cannot be pressed twice) and `conflict`
+// (null, or the message and alternatives of a refused time; it opens the AlternativesDialog).
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Button from '../../components/Button.jsx';
@@ -18,7 +18,8 @@ import { notifyNotificationsChanged } from '../../hooks/useUnreadCount.js';
 import { api } from '../../lib/api.js';
 import { durationBetween, formatPrice } from '../../lib/format.js';
 import { paths } from '../../lib/paths.js';
-import { combine, nowLocalIso, todayLocal } from '../../../shared/time.js';
+import { combine, nowLocalIso, timeOf, todayLocal } from '../../../shared/time.js';
+import AlternativesDialog from './AlternativesDialog.jsx';
 import { checkReservationForm, endTimesFor, halfHourTimes, valuesFromUrl } from './reservationForm.js';
 
 export default function CreateReservationPage() {
@@ -28,6 +29,7 @@ export default function CreateReservationPage() {
   const [values, setValues] = useState(() => valuesFromUrl(params));
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [conflict, setConflict] = useState(null);
 
   // The station list fills the first dropdown; the chosen station gives the chargers and opening hours.
   const stations = useAsync(() => api.get('/stations'), []);
@@ -58,7 +60,29 @@ export default function CreateReservationPage() {
     setErrors({});
   };
 
-  const handleSubmit = async (event) => {
+  // Send one reservation to the server. Used by the form and by the alternatives dialog.
+  const book = async (chargerId, startTime, endTime) => {
+    setSubmitting(true);
+    try {
+      await api.post('/reservations', { chargerId, startTime, endTime });
+      toast.success('Reservation confirmed.');
+      notifyNotificationsChanged(); // the bell shows the new "Reservation confirmed" notification
+      navigate(paths.reservations);
+    } catch (err) {
+      if (err.code === 'SLOT_UNAVAILABLE') {
+        // The time is taken: open the dialog with the alternatives the server found.
+        setConflict({ message: err.message, alternatives: err.details?.alternatives ?? [] });
+      } else {
+        // Another refusal. The field messages of the server use the same names as our fields.
+        if (err.code === 'VALIDATION_ERROR') setErrors(err.details);
+        toast.error(err.message);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmit = (event) => {
     event.preventDefault();
 
     // 1. Check the form here first, for quick feedback.
@@ -67,23 +91,18 @@ export default function CreateReservationPage() {
     if (Object.keys(found).length > 0) return;
 
     // 2. Send it. The server checks everything again and decides.
-    setSubmitting(true);
-    try {
-      await api.post('/reservations', {
-        chargerId: Number(values.chargerId),
-        startTime: combine(values.date, values.startTime),
-        endTime: combine(values.date, values.endTime),
-      });
-      toast.success('Reservation confirmed.');
-      notifyNotificationsChanged(); // the bell shows the new "Reservation confirmed" notification
-      navigate(paths.reservations);
-    } catch (err) {
-      // 3. The server refused. Its field messages use the same names as our fields.
-      if (err.code === 'VALIDATION_ERROR') setErrors(err.details);
-      toast.error(err.message);
-    } finally {
-      setSubmitting(false);
-    }
+    book(Number(values.chargerId), combine(values.date, values.startTime), combine(values.date, values.endTime));
+  };
+
+  // The customer chose an alternative: put it in the form and book it straight away.
+  const pickAlternative = (alternative) => {
+    setValues((current) => ({
+      ...current,
+      chargerId: String(alternative.chargerId),
+      startTime: timeOf(alternative.start),
+      endTime: timeOf(alternative.end),
+    }));
+    book(alternative.chargerId, alternative.start, alternative.end);
   };
 
   const stationOptions = (stations.data?.stations ?? []).map((item) => ({ value: String(item.id), label: `${item.name} (${item.city})` }));
@@ -176,6 +195,15 @@ export default function CreateReservationPage() {
           </div>
         </form>
       )}
+
+      <AlternativesDialog
+        open={Boolean(conflict)}
+        message={conflict?.message}
+        alternatives={conflict?.alternatives}
+        busy={submitting}
+        onPick={pickAlternative}
+        onClose={() => setConflict(null)}
+      />
     </>
   );
 }
