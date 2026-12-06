@@ -54,31 +54,46 @@ export default function SlotAvailabilityPage() {
     toast.warning('That slot has already started. Choose a future time.');
   };
 
+  // Range selection works with two clicks on the same charger:
+  //   first click   chooses the start slot (awaitingEnd: true)
+  //   second click  chooses the end slot and completes the range (awaitingEnd: false)
+
+  // First click: remember this one slot and wait for the end slot.
+  const startSelection = (slot, charger) => {
+    setSelection({ calendarKey, chargerId: charger.id, start: slot.start, end: slot.end, awaitingEnd: true });
+  };
+
+  // Second click: the range goes from the earlier slot to the later one (the order of the clicks does not matter).
+  const finishSelection = (slot, charger) => {
+    const start = slot.start < selected.start ? slot.start : selected.start;
+    const end = slot.end > selected.end ? slot.end : selected.end;
+    const duration = diffMinutes(start, end);
+    if (duration > MAX_RESERVATION_MINUTES) {
+      toast.warning('Choose a range of up to 4 hours.');
+      return;
+    }
+
+    const slotsInRange = charger.slots.filter((candidate) => start <= candidate.start && candidate.end <= end);
+    const noSlotMissing = slotsInRange.length * SLOT_MINUTES === duration;
+    const allFree = slotsInRange.every((candidate) => candidate.state === 'free');
+    if (!noSlotMissing || !allFree) {
+      toast.warning('Every slot in the range must be free. Choose another end time.');
+      return;
+    }
+    setSelection({ calendarKey, chargerId: charger.id, start, end, awaitingEnd: false });
+  };
+
   const handleSelect = (slot, charger) => {
     const now = nowLocalIso();
+    // The page may have been open for a while: the clicked slot can be in the past by now.
     if (slot.start <= now) {
       refreshExpiredSelection();
       return;
     }
 
-    if (!selected?.awaitingEnd || selected.chargerId !== charger.id || selected.start <= now) {
-      setSelection({ calendarKey, chargerId: charger.id, start: slot.start, end: slot.end, awaitingEnd: true });
-      return;
-    }
-
-    const start = slot.start < selected.start ? slot.start : selected.start;
-    const end = slot.end > selected.end ? slot.end : selected.end;
-    const duration = diffMinutes(start, end);
-    const range = charger.slots.filter((candidate) => start <= candidate.start && candidate.end <= end);
-    if (duration > MAX_RESERVATION_MINUTES) {
-      toast.warning('Choose a range of up to 4 hours.');
-      return;
-    }
-    if (range.length * SLOT_MINUTES !== duration || range.some((candidate) => candidate.state !== 'free')) {
-      toast.warning('Every slot in the range must be free. Choose another end time.');
-      return;
-    }
-    setSelection({ calendarKey, chargerId: charger.id, start, end, awaitingEnd: false });
+    const waitingForEnd = selected?.awaitingEnd && selected.chargerId === charger.id && selected.start > now;
+    if (waitingForEnd) finishSelection(slot, charger);
+    else startSelection(slot, charger);
   };
 
   const goReserve = () => {
