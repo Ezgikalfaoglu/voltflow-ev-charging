@@ -112,5 +112,51 @@ test('the 30-minute grid marks slots crossing opening or closing time as unavail
   ]);
 });
 
-test.todo('GET /api/availability/suggestions returns at least 3 free alternatives near the requested time');
-test.todo('suggestions include other chargers at the same station when the requested charger is busy');
+// ---- B3: alternative slots -------------------------------------------------------------------
+// Seed data for tomorrow at station 1: A1 and A2 (both CCS2) are booked from 09:00 to 12:00.
+
+test('GET /api/availability/suggestions returns at least 3 free alternatives near the requested time', async () => {
+  const url = `/api/availability/suggestions?chargerId=1&start=${tomorrow}T09:00&end=${tomorrow}T10:00`;
+  const { status, body } = await t.request('GET', url, { token });
+  assert.equal(status, 200);
+
+  // Nearest first. 08:00 is one hour away, 12:00 would be three hours away, so the list goes earlier.
+  // At every time the requested charger (A1) comes before the other charger (A2).
+  const short = body.suggestions.map((s) => `${s.chargerLabel} ${s.start.slice(11)}-${s.end.slice(11)}`);
+  assert.deepEqual(short, ['A1 08:00-09:00', 'A2 08:00-09:00', 'A1 07:30-08:30', 'A2 07:30-08:30', 'A1 07:00-08:00']);
+  assert.equal(typeof body.suggestions[0].chargerId, 'number');
+});
+
+test('suggestions include other chargers at the same station when the requested charger is busy', async () => {
+  // Block A1 for a whole day. Only A2 has the same connector (CCS2), so every suggestion must be A2.
+  const date = addDays(tomorrow, 3);
+  await t.db.write((tx) => tx.run(
+    'INSERT INTO availability_blocks (charger_id, start_time, end_time) VALUES (?, ?, ?)',
+    [1, `${date}T00:00`, `${addDays(date, 1)}T00:00`]
+  ));
+
+  const url = `/api/availability/suggestions?chargerId=1&start=${date}T10:00&end=${date}T11:30`;
+  const { body } = await t.request('GET', url, { token });
+  assert.equal(body.suggestions.length, 5);
+  assert.ok(body.suggestions.every((s) => s.chargerLabel === 'A2'));
+  assert.equal(body.suggestions[0].start, `${date}T10:00`);
+  assert.equal(body.suggestions[0].end, `${date}T11:30`); // same length as requested
+});
+
+test('suggestions stay inside the opening hours', async () => {
+  // Station 1 closes at 23:00. Asking for the last hour can only give earlier times.
+  const date = addDays(tomorrow, 4);
+  const url = `/api/availability/suggestions?chargerId=1&start=${date}T22:00&end=${date}T23:00`;
+  const { body } = await t.request('GET', url, { token });
+  assert.ok(body.suggestions.length >= 3);
+  assert.ok(body.suggestions.every((s) => s.end <= `${date}T23:00`));
+});
+
+test('suggestions reject bad input', async () => {
+  const good = `start=${tomorrow}T09:00&end=${tomorrow}T10:00`;
+  assert.equal((await t.request('GET', `/api/availability/suggestions?${good}`, { token })).status, 400); // no charger
+  assert.equal((await t.request('GET', `/api/availability/suggestions?chargerId=99999&${good}`, { token })).status, 404);
+  const wrongEnd = await t.request('GET', `/api/availability/suggestions?chargerId=1&start=${tomorrow}T09:00&end=${tomorrow}T09:00`, { token });
+  assert.equal(wrongEnd.status, 400);
+  assert.ok(wrongEnd.body.error.details.endTime);
+});
