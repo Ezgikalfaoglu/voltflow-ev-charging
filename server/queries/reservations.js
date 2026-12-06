@@ -1,6 +1,6 @@
 // Reservation queries. OWNER: Berfin. The admin overview (Eda) reads through listAllReservations
 // and writes its status changes from server/services/admin/.
-// TODO(Berfin): createReservation (with conflict check inside db.write), cancelReservation.
+// Only SQL lives here. The rules for creating a reservation are in server/services/reservations/.
 import { camelRow, camelRows } from '../lib/rows.js';
 
 const RESERVATION_SQL = `
@@ -15,11 +15,61 @@ const RESERVATION_SQL = `
     JOIN users u ON u.id = r.user_id
     LEFT JOIN charging_sessions cs ON cs.reservation_id = r.id`;
 
-/** All reservations of one customer, newest start first. */
-export const listReservationsForUser = (db, userId) =>
-  camelRows(db.all(`${RESERVATION_SQL} WHERE r.user_id = ? ORDER BY r.start_time DESC`, [userId]));
+/** Reservations of one customer, optionally filtered by status, newest start first. */
+export function listReservationsForUser(db, userId, { status } = {}) {
+  const statusFilter = status ? ' AND r.status = ?' : '';
+  const params = status ? [userId, status] : [userId];
+  return camelRows(db.all(`${RESERVATION_SQL} WHERE r.user_id = ?${statusFilter} ORDER BY r.start_time DESC`, params));
+}
 
 export const getReservation = (db, id) => camelRow(db.get(`${RESERVATION_SQL} WHERE r.id = ?`, [id]));
+
+/**
+ * Is there a confirmed reservation on this charger that overlaps the new time?
+ * Two time ranges overlap when each one starts before the other one ends. A reservation that ends
+ * at 11:00 and one that starts at 11:00 do NOT overlap (see docs/DATABASE.md, "Overlap rule").
+ */
+export function hasOverlappingReservation(db, chargerId, startTime, endTime) {
+  const row = db.get(
+    "SELECT 1 FROM reservations WHERE charger_id = ? AND status = 'confirmed' AND start_time < ? AND end_time > ?",
+    [chargerId, endTime, startTime]
+  );
+  return Boolean(row);
+}
+
+/** Did an administrator block this charger for (a part of) the new time? Same overlap rule. */
+export function hasOverlappingBlock(db, chargerId, startTime, endTime) {
+  const row = db.get(
+    'SELECT 1 FROM availability_blocks WHERE charger_id = ? AND start_time < ? AND end_time > ?',
+    [chargerId, endTime, startTime]
+  );
+  return Boolean(row);
+}
+
+/** Insert the reservation (status 'confirmed' is the default) and return its new id. */
+export function insertReservation(tx, { userId, chargerId, startTime, endTime }) {
+  const result = tx.run(
+    'INSERT INTO reservations (user_id, charger_id, start_time, end_time) VALUES (?, ?, ?, ?)',
+    [userId, chargerId, startTime, endTime]
+  );
+  return result.lastInsertRowid;
+}
+
+/** Every reservation gets one charging session. It starts as 'scheduled', battery 20 % to 80 % (schema defaults). */
+export function insertScheduledSession(tx, reservationId) {
+  tx.run("INSERT INTO charging_sessions (reservation_id, status) VALUES (?, 'scheduled')", [reservationId]);
+}
+
+export function cancelReservation(tx, id, userId, cancelledAt) {
+  tx.run(
+    "UPDATE reservations SET status = 'cancelled', cancelled_at = ? WHERE id = ? AND user_id = ?",
+    [cancelledAt, id, userId]
+  );
+  tx.run(
+    "UPDATE charging_sessions SET status = 'cancelled', updated_at = ? WHERE reservation_id = ?",
+    [cancelledAt, id]
+  );
+}
 
 /** Admin view: every reservation, optionally filtered by status. */
 export function listAllReservations(db, { status } = {}) {

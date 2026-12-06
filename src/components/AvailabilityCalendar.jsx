@@ -1,12 +1,12 @@
-// Day view of charger slots: one row per charger, one button per 30-minute slot. OWNER: PM
-// (interface fixed; Berfin builds the page, date navigation and range selection around it).
+// Day view of charger slots with keyboard navigation. OWNER: Berfin.
 //
 // Props:
 //   chargers   array from GET /api/availability: [{ id, label, connectorType, powerKw, status, slots: [{ start, end, state }] }]
 //   selected   { chargerId, start, end } | null   highlighted range
-//   onSelect   (slot, charger) => void             called when a free slot is clicked
+//   onSelect   (slot, charger) => void             called when a free slot is activated
 //   interactive  false renders a read-only view
 // Slot states: free | booked | blocked | past | unavailable. Only "free" slots can be clicked.
+import { useRef, useState } from 'react';
 import { timeOf } from '../../shared/time.js';
 import Attendant from './Attendant.jsx';
 
@@ -15,23 +15,60 @@ import Attendant from './Attendant.jsx';
 const poseFor = (charger, hasSelection) =>
   charger.status !== 'operational' ? 'out' : hasSelection ? 'work' : 'idle';
 
-const STATE_LABEL = { free: 'free', booked: 'already booked', blocked: 'blocked by the operator', past: 'in the past', unavailable: 'charger not available' };
+const STATE_LABEL = { free: 'free', booked: 'already booked', blocked: 'blocked by the operator', past: 'in the past', unavailable: 'not available' };
+const ARROW_STEPS = {
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+  ArrowUp: [-1, 0],
+  ArrowDown: [1, 0],
+};
+const isFree = (slot) => slot.state === 'free';
 
 export default function AvailabilityCalendar({ chargers, selected = null, onSelect, interactive = true }) {
+  const grid = useRef(null);
+  const [focused, setFocused] = useState(null);
   if (!chargers?.length) return null;
+
   const slotCount = chargers[0].slots.length;
   const firstStart = chargers[0].slots[0]?.start;
+  const firstFreeCharger = chargers.find((charger) => charger.slots.some(isFree));
+  const focusedCharger = chargers.find((charger) => charger.id === focused?.chargerId);
+  const hasFocusedSlot = focusedCharger?.slots.some((slot) => slot.start === focused.start && isFree(slot));
+  const tabStop = hasFocusedSlot ? focused : {
+    chargerId: firstFreeCharger?.id,
+    start: firstFreeCharger?.slots.find(isFree)?.start,
+  };
 
   // Hour labels above the grid: two 30-minute slots per label.
   const hourLabels = [];
   for (let i = 0; i < slotCount; i += 2) hourLabels.push(timeOf(chargers[0].slots[i].start));
 
   const isSelected = (charger, slot) =>
-    selected && selected.chargerId === charger.id && slot.start >= selected.start && slot.end <= selected.end;
+    Boolean(selected && selected.chargerId === charger.id && slot.start >= selected.start && slot.end <= selected.end);
+
+  function moveFocus(event, row, column) {
+    const step = ARROW_STEPS[event.key];
+    if (!step) return;
+    event.preventDefault();
+
+    const [rowStep, columnStep] = step;
+    let nextRow = row + rowStep;
+    let nextColumn = column + columnStep;
+    while (chargers[nextRow]?.slots[nextColumn]) {
+      if (isFree(chargers[nextRow].slots[nextColumn])) {
+        const button = grid.current?.querySelector(`[data-slot-row="${nextRow}"][data-slot-column="${nextColumn}"]`);
+        button?.focus({ preventScroll: true });
+        button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return;
+      }
+      nextRow += rowStep;
+      nextColumn += columnStep;
+    }
+  }
 
   return (
-    <div className="avail" role="group" aria-label="Charger availability for the selected day">
-      <div className="avail__grid">
+    <div className="availability-calendar" role="group" aria-label="Charger availability for the selected day">
+      <div className="avail avail__grid" ref={grid}>
         {firstStart && (
           <div className="avail__hours" aria-hidden="true">
             {hourLabels.map((label) => (
@@ -54,18 +91,24 @@ export default function AvailabilityCalendar({ chargers, selected = null, onSele
                 </span>
               </div>
             </div>
-            {charger.slots.map((slot) => {
+            {charger.slots.map((slot, column) => {
               const chosen = isSelected(charger, slot);
-              const clickable = interactive && slot.state === 'free';
+              const clickable = interactive && isFree(slot);
+              const isTabStop = tabStop.chargerId === charger.id && tabStop.start === slot.start;
               return (
                 <button
                   key={slot.start}
                   type="button"
                   className={`slot slot--${slot.state} ${chosen ? 'slot--selected' : ''}`}
                   disabled={!clickable}
+                  tabIndex={clickable && isTabStop ? 0 : -1}
+                  data-slot-row={index}
+                  data-slot-column={column}
                   aria-pressed={chosen}
                   aria-label={`Charger ${charger.label}, ${timeOf(slot.start)} to ${timeOf(slot.end)}, ${STATE_LABEL[slot.state]}`}
                   title={`${timeOf(slot.start)} to ${timeOf(slot.end)} · ${STATE_LABEL[slot.state]}`}
+                  onFocus={() => setFocused({ chargerId: charger.id, start: slot.start })}
+                  onKeyDown={(event) => moveFocus(event, index, column)}
                   onClick={() => onSelect?.(slot, charger)}
                 />
               );
@@ -78,6 +121,7 @@ export default function AvailabilityCalendar({ chargers, selected = null, onSele
         <span><i className="is-selected" /> Selected</span>
         <span><i className="is-booked" /> Booked</span>
         <span><i style={{ background: 'var(--slot-blocked)', borderColor: 'var(--warning)' }} /> Blocked</span>
+        <span><i style={{ background: 'var(--slot-past)', borderColor: 'var(--grey-200)' }} /> Past</span>
         <span><i className="is-out" /> Not available</span>
       </div>
     </div>
