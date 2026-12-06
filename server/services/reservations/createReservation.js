@@ -7,6 +7,7 @@
 //   4. the station is active                                     409
 //   5. the times are inside the opening hours                    400
 //   6. the charger works, is not blocked and is not booked       409 SLOT_UNAVAILABLE
+//      (this answer also carries the nearest free alternatives, see suggestAlternatives.js)
 // Checks 3 to 6 and the INSERT are inside ONE db.write(). The database runs writes one after
 // another, so when two customers ask for the same slot at the same moment, the second request
 // already sees the first reservation and is refused. That is why double booking is impossible.
@@ -24,9 +25,16 @@ import {
 } from '../../queries/reservations.js';
 import { getCharger, getStation } from '../../queries/stations.js';
 import { checkReservationTimes, isInsideOpeningHours } from './rules.js';
+import { suggestAlternatives } from './suggestAlternatives.js';
 
-/** 409 for a slot that cannot be booked. The page reacts to the code SLOT_UNAVAILABLE. */
-const slotUnavailable = (message) => conflict(message, undefined, 'SLOT_UNAVAILABLE');
+/**
+ * 409 for a slot that cannot be booked. The page reacts to the code SLOT_UNAVAILABLE and shows
+ * the alternatives from error.details.alternatives.
+ */
+function slotUnavailable(db, message, chargerId, startTime, endTime) {
+  const alternatives = suggestAlternatives(db, chargerId, startTime, endTime);
+  return conflict(message, { alternatives }, 'SLOT_UNAVAILABLE');
+}
 
 export async function createReservation(db, user, body) {
   // 1. Only customers may book.
@@ -52,10 +60,11 @@ export async function createReservation(db, user, body) {
       });
     }
 
-    // 6. The slot must be bookable.
-    if (charger.status !== 'operational') throw slotUnavailable(`Charger ${charger.label} is out of service.`);
-    if (hasOverlappingBlock(tx, chargerId, startTime, endTime)) throw slotUnavailable('The operator has blocked this charger for that time.');
-    if (hasOverlappingReservation(tx, chargerId, startTime, endTime)) throw slotUnavailable('That time is already booked on this charger.');
+    // 6. The slot must be bookable. If it is not, the answer includes the nearest free alternatives.
+    const refuse = (message) => slotUnavailable(tx, message, chargerId, startTime, endTime);
+    if (charger.status !== 'operational') throw refuse(`Charger ${charger.label} is out of service.`);
+    if (hasOverlappingBlock(tx, chargerId, startTime, endTime)) throw refuse('The operator has blocked this charger for that time.');
+    if (hasOverlappingReservation(tx, chargerId, startTime, endTime)) throw refuse('That time is already booked on this charger.');
 
     // Everything is fine: save the reservation, its charging session and the notification together.
     const id = insertReservation(tx, { userId: user.id, chargerId, startTime, endTime });

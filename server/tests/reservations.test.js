@@ -1,7 +1,7 @@
 // Reservation tests. OWNER: Berfin (dev/berfin-ozcelik).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, addMinutes, dateOf, nowLocalIso, todayLocal } from '../../shared/time.js';
+import { addDays, addMinutes, dateOf, diffMinutes, nowLocalIso, todayLocal } from '../../shared/time.js';
 import { DEMO_ACCOUNTS, startTestServer } from './helpers/testServer.js';
 
 let t;
@@ -225,7 +225,29 @@ test('POST /api/reservations rejects an overlapping reservation on the same char
   assert.equal((await book(can, parkCharger('A3'), '10:00', '11:30')).status, 201);
 });
 
-test.todo('the 409 response lists at least 3 alternative slots in error.details.alternatives');
+test('the 409 response lists at least 3 alternative slots in error.details.alternatives', async () => {
+  // After the test above, Çankaya Park A2 and A3 (both Type2) are booked from 10:00 to 11:30.
+  const token = await t.loginCustomer();
+  const { status, body } = await book(token, parkCharger('A2'), '10:00', '11:30');
+  assert.equal(status, 409);
+
+  const alternatives = body.error.details.alternatives;
+  assert.ok(alternatives.length >= 3);
+  for (const alternative of alternatives) {
+    assert.ok(['A2', 'A3'].includes(alternative.chargerLabel)); // only chargers with the same connector
+    assert.equal(diffMinutes(alternative.start, alternative.end), 90); // same length as requested
+    const outsideBookedTime = alternative.end <= at('10:00') || alternative.start >= at('11:30');
+    assert.ok(outsideBookedTime, `${alternative.start} overlaps the booked time`);
+  }
+
+  // An alternative is a real offer: booking the first one works.
+  const first = alternatives[0];
+  const again = await t.request('POST', '/api/reservations', {
+    token,
+    body: { chargerId: first.chargerId, startTime: first.start, endTime: first.end },
+  });
+  assert.equal(again.status, 201);
+});
 
 test('back-to-back reservations (end equals next start) are allowed', async () => {
   const token = await t.loginCustomer();

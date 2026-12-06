@@ -1,6 +1,6 @@
 // Customer reservations. OWNER: Berfin (branch dev/berfin-ozcelik). Mounted at /api/reservations.
 // The rules for creating a reservation are in server/services/reservations/createReservation.js.
-// TODO(Berfin, B3): on 409 SLOT_UNAVAILABLE include at least three alternatives in error.details.alternatives.
+// POST / answers 409 SLOT_UNAVAILABLE with alternatives in error.details.alternatives (B3).
 import { Router } from 'express';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { createNotification } from '../lib/notifications.js';
