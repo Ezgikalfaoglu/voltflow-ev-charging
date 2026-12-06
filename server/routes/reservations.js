@@ -1,17 +1,14 @@
 // Customer reservations. OWNER: Berfin (branch dev/berfin-ozcelik). Mounted at /api/reservations.
-// TODO(Berfin): POST / (create). Creating must, inside ONE db.write():
-//   validate input, require a future start, enforce min/max duration, detect overlap on the same
-//   charger (including admin blocks), insert the reservation, and create a
-//   'reservation_confirmed' notification. On conflict answer 409 SLOT_UNAVAILABLE and include
-//   at least three alternatives in error.details.alternatives.
+// The rules for creating a reservation are in server/services/reservations/createReservation.js.
+// TODO(Berfin, B3): on 409 SLOT_UNAVAILABLE include at least three alternatives in error.details.alternatives.
 import { Router } from 'express';
-import { badRequest, conflict, forbidden, notFound, notImplemented } from '../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { createNotification } from '../lib/notifications.js';
 import { parseId } from '../lib/validate.js';
 import { cancelReservation, getReservation, listReservationsForUser } from '../queries/reservations.js';
 import { RESERVATION_STATUSES, ROLES } from '../../shared/constants.js';
-import { BERFIN } from '../../shared/owners.js';
 import { toLocalIso } from '../../shared/time.js';
+import { createReservation } from '../services/reservations/createReservation.js';
 
 const router = Router();
 
@@ -33,8 +30,10 @@ router.get('/:id', (req, res) => {
   res.json({ reservation });
 });
 
-router.post('/', () => {
-  throw notImplemented(BERFIN, 'Create reservation');
+// The customer id always comes from the login token (req.user), never from the request body.
+router.post('/', async (req, res) => {
+  const reservation = await createReservation(req.db, req.user, req.body);
+  res.status(201).json({ reservation });
 });
 
 router.patch('/:id/cancel', async (req, res) => {
