@@ -9,7 +9,8 @@ import { Router } from 'express';
 import { notImplemented } from '../lib/errors.js';
 import { listAllStations } from '../queries/stations.js';
 import { EDA } from '../../shared/owners.js';
-import { createStation } from '../services/admin/stations.js';
+import { parseId } from '../lib/validate.js';
+import { createStation, updateStation } from '../services/admin/stations.js';
 
 const router = Router();
 
@@ -22,8 +23,10 @@ router.post('/', async (req, res) => {
   res.status(201).json({ station });
 });
 
-router.put('/:id', () => {
-  throw notImplemented(EDA, 'Update station');
+router.put('/:id', async (req, res) => {
+  const id = parseId(req.params.id);
+  const station = await updateStation(req.db, id, req.body ?? {});
+  res.json({ station });
 });
 
 router.delete('/:id', () => {

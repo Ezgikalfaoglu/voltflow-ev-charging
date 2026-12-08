@@ -43,6 +43,30 @@ test('POST /api/admin/stations creates a station (201) and the new station appea
 });
 test.todo('POST /api/admin/stations validates name, address, city, coordinates and opening hours (400 with details)');
 test.todo('POST /api/admin/stations rejects a duplicate station name (409)');
-test.todo('PUT /api/admin/stations/:id updates the fields and can set the station inactive');
+test('PUT /api/admin/stations/:id updates the fields and can set the station inactive', async () => {
+  const body = {
+    name: 'Update Test Station',
+    address: 'Eski Sk. 1',
+    city: 'Bursa',
+    openingTime: '06:00',
+    closingTime: '22:00',
+    status: 'active',
+  };
+  const created = await t.request('POST', '/api/admin/stations', { token: admin, body });
+  const id = created.body.station.id;
+
+  const changes = { ...body, address: 'Yeni Sk. 2', closingTime: '23:30', status: 'inactive' };
+  const updated = await t.request('PUT', `/api/admin/stations/${id}`, { token: admin, body: changes });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.station.address, 'Yeni Sk. 2');
+  assert.equal(updated.body.station.closingTime, '23:30');
+  assert.equal(updated.body.station.status, 'inactive');
+
+  const directory = await t.request('GET', '/api/stations');
+  assert.ok(!directory.body.stations.some((s) => s.id === id), 'inactive station must not be listed for customers');
+
+  const missing = await t.request('PUT', '/api/admin/stations/99999', { token: admin, body: changes });
+  assert.equal(missing.status, 404);
+});
 test.todo('DELETE /api/admin/stations/:id removes a station without history together with its chargers');
 test.todo('DELETE /api/admin/stations/:id answers 409 for a station with reservation history and suggests "inactive"');

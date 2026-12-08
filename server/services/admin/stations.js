@@ -1,6 +1,6 @@
 // Admin station rules and SQL (E1). OWNER: Eda (dev/turkan-eda-ulucay).
 import { isText, isNumberBetween, assertValid } from '../../lib/validate.js';
-import { conflict } from '../../lib/errors.js';
+import { conflict, notFound } from '../../lib/errors.js';
 import { getStation } from '../../queries/stations.js';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/; // 00:00 - 23:59
@@ -38,6 +38,28 @@ export async function createStation(db, input) {
        input.openingTime, input.closingTime, input.status]
     );
     return lastInsertRowid;
+  });
+  return getStation(db, id);
+}
+
+
+export async function updateStation(db, id, input) {
+  validateStation(input);
+  const name = input.name.trim();
+  await db.write((tx) => {
+    if (!tx.get('SELECT id FROM stations WHERE id = ?', [id])) throw notFound('Station');
+    if (tx.get('SELECT id FROM stations WHERE name = ? AND id <> ?', [name, id])) {
+      throw conflict('A station with this name already exists.', { name: 'This name is already used.' });
+    }
+    tx.run(
+      `UPDATE stations
+          SET name = ?, address = ?, city = ?, latitude = ?, longitude = ?, description = ?,
+              amenities = ?, opening_time = ?, closing_time = ?, status = ?
+        WHERE id = ?`,
+      [name, input.address.trim(), input.city.trim(), input.latitude ?? null, input.longitude ?? null,
+       input.description ?? null, (input.amenities ?? []).join(','),
+       input.openingTime, input.closingTime, input.status, id]
+    );
   });
   return getStation(db, id);
 }
