@@ -3,7 +3,7 @@
 // <Modal> with <ChargerForm>, filter the list by station and delete a charger after a <ConfirmDialog>.
 // A charger with reservation history cannot be deleted (409 HAS_RESERVATIONS): the page then offers
 // to set it offline instead. Every change shows a toast and reloads the list.
-// TODO(Eda): E3 block and unblock time windows per charger (BlockTimeDialog.jsx).
+// E3: "Block time" opens <BlockTimeDialog> to block and unblock time windows for one charger.
 import { useState } from 'react';
 import Button from '../../../components/Button.jsx';
 import ConfirmDialog from '../../../components/ConfirmDialog.jsx';
@@ -13,13 +13,12 @@ import LoadingState from '../../../components/LoadingState.jsx';
 import Modal from '../../../components/Modal.jsx';
 import PageHeader from '../../../components/PageHeader.jsx';
 import Select from '../../../components/Select.jsx';
-import StarterNotice from '../../../components/StarterNotice.jsx';
 import { StatusBadge } from '../../../components/Badge.jsx';
 import { useToast } from '../../../components/Toast.jsx';
 import { useAsync } from '../../../hooks/useAsync.js';
 import { api } from '../../../lib/api.js';
 import { formatPrice } from '../../../lib/format.js';
-import { EDA } from '../../../../shared/owners.js';
+import BlockTimeDialog from './BlockTimeDialog.jsx';
 import ChargerForm from './ChargerForm.jsx';
 
 // The fields PUT /admin/chargers/:id expects, taken from a charger in the list.
@@ -41,6 +40,7 @@ export default function ManageChargersPage() {
   const [serverErrors, setServerErrors] = useState({});
   const [toDelete, setToDelete] = useState(null);
   const [toOffline, setToOffline] = useState(null); // charger that could not be deleted
+  const [blockFor, setBlockFor] = useState(null); // charger whose time blocks are open
   const [busy, setBusy] = useState(false);
 
   const { data, error, loading, reload } = chargersReq;
@@ -118,6 +118,9 @@ export default function ManageChargersPage() {
           <Button size="sm" variant="secondary" icon="trash" onClick={() => setToDelete(c)} aria-label={`Delete ${c.stationName} ${c.label}`}>
             Delete
           </Button>
+                    <Button size="sm" variant="secondary" icon="clock" onClick={() => setBlockFor(c)} aria-label={`Block time for ${c.stationName} ${c.label}`}>
+            Block time
+          </Button>
         </span>
       ),
     },
@@ -130,7 +133,6 @@ export default function ManageChargersPage() {
         subtitle="Keep chargers up to date and block time windows for maintenance."
         actions={<Button variant="accent" icon="plus" onClick={() => openForm('new')}>Add charger</Button>}
       />
-      <StarterNotice owner={EDA} todo={['Block and unblock time windows']} />
       <div style={{ maxWidth: 360 }}>
         <Select
           label="Station"
@@ -157,6 +159,7 @@ export default function ManageChargersPage() {
           />
         )}
       </Modal>
+      <BlockTimeDialog charger={blockFor} open={blockFor !== null} onClose={() => setBlockFor(null)} />
 
       <ConfirmDialog
         open={toDelete !== null}
