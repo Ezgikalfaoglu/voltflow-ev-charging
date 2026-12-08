@@ -1,8 +1,10 @@
 // Admin charger rules and SQL (E2). OWNER: Eda (dev/turkan-eda-ulucay).
 import { isText, isNumberBetween, assertValid } from '../../lib/validate.js';
 import { conflict, notFound } from '../../lib/errors.js';
+import { camelRow, camelRows } from '../../lib/rows.js';
 import { getCharger } from '../../queries/stations.js';
 import { CONNECTOR_TYPES } from '../../../shared/constants.js';
+import { isValidLocalIso } from '../../../shared/time.js';
 
 const STATUSES = ['operational', 'maintenance', 'offline'];
 
@@ -67,5 +69,52 @@ export async function deleteCharger(db, id) {
       );
     }
     tx.run('DELETE FROM chargers WHERE id = ?', [id]);
+  });
+}
+
+
+// ---- E3: time slot blocks ---------------------------------------------------------------------
+
+export function validateBlock(input) {
+  const errors = {};
+  if (!isValidLocalIso(input.startTime)) errors.startTime = 'Use the format YYYY-MM-DDTHH:mm.';
+  if (!isValidLocalIso(input.endTime)) errors.endTime = 'Use the format YYYY-MM-DDTHH:mm.';
+  else if (!errors.startTime && input.endTime <= input.startTime) errors.endTime = 'End must be after start.';
+  if (input.reason != null && !isText(input.reason, { min: 0, max: 200 }))
+    errors.reason = 'Reason can have at most 200 characters.';
+  assertValid(errors);
+}
+
+export async function createBlock(db, chargerId, input, adminId) {
+  validateBlock(input);
+  const reason = input.reason?.trim() || 'Maintenance';
+  const id = await db.write((tx) => {
+    if (!tx.get('SELECT id FROM chargers WHERE id = ?', [chargerId])) throw notFound('Charger');
+    // A block must never hide a booking: refuse when a confirmed reservation overlaps the window.
+    const clashes = camelRows(
+      tx.all(
+        `SELECT r.id, r.start_time, r.end_time, u.name AS customer_name
+           FROM reservations r JOIN users u ON u.id = r.user_id
+          WHERE r.charger_id = ? AND r.status = 'confirmed' AND r.start_time < ? AND r.end_time > ?
+          ORDER BY r.start_time`,
+        [chargerId, input.endTime, input.startTime]
+      )
+    );
+    if (clashes.length > 0) {
+      throw conflict('Confirmed reservations are inside this time window.', { reservations: clashes });
+    }
+    const { lastInsertRowid } = tx.run(
+      'INSERT INTO availability_blocks (charger_id, start_time, end_time, reason, created_by) VALUES (?, ?, ?, ?, ?)',
+      [chargerId, input.startTime, input.endTime, reason, adminId]
+    );
+    return lastInsertRowid;
+  });
+  return camelRow(db.get('SELECT * FROM availability_blocks WHERE id = ?', [id]));
+}
+
+export async function deleteBlock(db, blockId) {
+  await db.write((tx) => {
+    const { changes } = tx.run('DELETE FROM availability_blocks WHERE id = ?', [blockId]);
+    if (changes === 0) throw notFound('Block');
   });
 }

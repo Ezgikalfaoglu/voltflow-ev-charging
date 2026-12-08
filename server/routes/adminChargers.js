@@ -2,16 +2,13 @@
 // Mounted at /api/admin/chargers behind requireAuth + requireRole('admin').
 // Baseline: list chargers (optionally ?stationId=) and list the blocks of one charger.
 // E2: POST / (create charger), PUT /:id (update, including status), DELETE /:id (409 with history).
+// E3: POST /:id/blocks (409 listing the confirmed reservations inside the window), DELETE /blocks/:blockId.
 //   The rules and SQL live in server/services/admin/chargers.js.
-// TODO(Eda): POST /:id/blocks, DELETE /blocks/:blockId (E3).
-//   Creating a block over a confirmed reservation must answer 409 and name the reservation.
 import { Router } from 'express';
-import { notImplemented } from '../lib/errors.js';
 import { parseId } from '../lib/validate.js';
 import { camelRows } from '../lib/rows.js';
 import { listBlocksForCharger } from '../queries/availability.js';
-import { EDA } from '../../shared/owners.js';
-import { createCharger, updateCharger, deleteCharger } from '../services/admin/chargers.js';
+import { createCharger, updateCharger, deleteCharger, createBlock, deleteBlock } from '../services/admin/chargers.js';
 
 const router = Router();
 
@@ -39,12 +36,15 @@ router.post('/', async (req, res) => {
   res.status(201).json({ charger });
 });
 
-router.post('/:id/blocks', () => {
-  throw notImplemented(EDA, 'Block a time window');
+router.post('/:id/blocks', async (req, res) => {
+  const chargerId = parseId(req.params.id);
+  const block = await createBlock(req.db, chargerId, req.body ?? {}, req.user.id);
+  res.status(201).json({ block });
 });
 
-router.delete('/blocks/:blockId', () => {
-  throw notImplemented(EDA, 'Remove availability block');
+router.delete('/blocks/:blockId', async (req, res) => {
+  await deleteBlock(req.db, parseId(req.params.blockId, 'blockId'));
+  res.status(204).end();
 });
 
 router.put('/:id', async (req, res) => {
