@@ -1,7 +1,9 @@
 // Charging session tests. OWNER: Berfin (dev/berfin-ozcelik).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startTestServer } from './helpers/testServer.js';
+import { DEMO_ACCOUNTS, startTestServer } from './helpers/testServer.js';
+import { completeExpiredSessions } from '../services/charging/sessions.js';
+import { addMinutes, nowLocalIso } from '../../shared/time.js';
 
 let t;
 before(async () => {
@@ -32,11 +34,267 @@ test('session history lists completed sessions with energy and cost', async () =
   assert.ok(completed.every((s) => s.energyKwh > 0 && s.cost > 0 && s.progressPct === 100));
 });
 
-// ---- Berfin: implement these on dev/berfin-ozcelik -------------------------------------------
-test.todo('POST /api/sessions/:id/start moves a scheduled session to "charging" only inside its reservation window');
-test.todo('GET /api/sessions/:id/progress returns progress, duration, energy, cost and estimated completion');
-test.todo('progress grows with elapsed time and never exceeds 100');
-test.todo('reaching the target marks the session "completed" and creates a session_completed notification');
-test.todo('POST /api/sessions/:id/stop ends the session early and stores partial energy and cost');
-test.todo('price changes after the session started do not change its cost (price snapshot)');
-test.todo('a customer cannot start or stop another customer\'s session (403)');
+function useSessionClock(context) {
+  context.mock.timers.enable({ apis: ['Date'], now: new Date(2030, 5, 15, 12, 0, 25, 250) });
+}
+
+function makeScheduledSession({
+  startsIn = 0,
+  endsIn = 30,
+  customerEmail = DEMO_ACCOUNTS.customer.email,
+  chargerLabel = 'A1',
+} = {}) {
+  const now = nowLocalIso();
+  return t.db.write((tx) => {
+    const customer = tx.get('SELECT id FROM users WHERE email = ?', [customerEmail]);
+    const charger = tx.get('SELECT id FROM chargers WHERE station_id = ? AND label = ?', [1, chargerLabel]);
+    const { lastInsertRowid: reservationId } = tx.run(
+      'INSERT INTO reservations (user_id, charger_id, start_time, end_time) VALUES (?, ?, ?, ?)',
+      [customer.id, charger.id, addMinutes(now, startsIn), addMinutes(now, endsIn)]
+    );
+    const { lastInsertRowid: id } = tx.run(
+      'INSERT INTO charging_sessions (reservation_id) VALUES (?)',
+      [reservationId]
+    );
+    return { id, chargerId: charger.id, reservationId };
+  });
+}
+
+const start = (id, token) => t.request('POST', `/api/sessions/${id}/start`, { token });
+const progress = (id, token) => t.request('GET', `/api/sessions/${id}/progress`, { token });
+const stop = (id, token) => t.request('POST', `/api/sessions/${id}/stop`, { token });
+
+const completionCount = (reservationId) => t.db.get(
+  "SELECT COUNT(*) AS count FROM notifications WHERE reservation_id = ? AND type = 'session_completed'",
+  [reservationId]
+).count;
+
+test('POST /api/sessions/:id/start moves a scheduled session to "charging" only inside its reservation window', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const upcoming = await makeScheduledSession({ startsIn: 1 });
+  const expired = await makeScheduledSession({ startsIn: -30, endsIn: 0 });
+
+  assert.equal((await start(upcoming.id, token)).status, 409);
+  assert.equal((await start(expired.id, token)).status, 409);
+  assert.equal((await start(99999, token)).status, 404);
+  assert.equal((await stop(upcoming.id, token)).status, 409);
+
+  context.mock.timers.tick(34_750);
+  const { status, body } = await start(upcoming.id, token);
+  assert.equal(status, 200);
+  assert.equal(body.session.status, 'charging');
+  assert.equal(body.session.startedAt, nowLocalIso());
+  assert.equal(body.session.pricePerKwh, 0.55);
+  assert.equal(body.session.isSimulated, true);
+  assert.equal((await start(upcoming.id, token)).status, 409);
+});
+
+test('GET /api/sessions/:id/progress returns progress, duration, energy, cost and estimated completion', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const { id } = await makeScheduledSession();
+  assert.equal((await start(id, token)).status, 200);
+
+  const initial = await progress(id, token);
+  assert.equal(initial.body.energyKwh, 0);
+  assert.equal(initial.body.progressPct, 0);
+
+  context.mock.timers.tick(12_000);
+  const { status, body } = await progress(id, token);
+  assert.equal(status, 200);
+  assert.deepEqual(body, {
+    status: 'charging',
+    progressPct: 50,
+    energyKwh: 18,
+    cost: 9.9,
+    durationMinutes: 12,
+    estimatedCompletion: nowLocalIso(),
+    isSimulated: true,
+  });
+  const stored = t.db.get('SELECT energy_kwh, progress_pct FROM charging_sessions WHERE id = ?', [id]);
+  assert.equal(stored.energy_kwh, 18);
+  assert.equal(stored.progress_pct, 50);
+});
+
+test('progress grows with elapsed time and never exceeds 100 after a server restart', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const { id } = await makeScheduledSession();
+  assert.equal((await start(id, token)).status, 200);
+
+  context.mock.timers.tick(6_000);
+  assert.equal((await progress(id, token)).body.progressPct, 25);
+  await t.restart();
+  context.mock.timers.tick(6_000);
+  assert.equal((await progress(id, token)).body.progressPct, 50);
+  context.mock.timers.tick(60_000);
+
+  const { body } = await progress(id, token);
+  assert.equal(body.progressPct, 100);
+  assert.equal(body.energyKwh, 36);
+});
+
+test('reaching the target marks the session "completed" and creates a session_completed notification', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const { id, reservationId } = await makeScheduledSession();
+  assert.equal((await start(id, token)).status, 200);
+
+  context.mock.timers.tick(24_000);
+  const results = await Promise.all([progress(id, token), progress(id, token)]);
+  assert.ok(results.every(({ status, body }) => status === 200 && body.status === 'completed'));
+  assert.equal(completionCount(reservationId), 1);
+  assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
+
+  await t.restart();
+  assert.equal((await progress(id, token)).body.progressPct, 100);
+  assert.equal(completionCount(reservationId), 1);
+});
+
+test('POST /api/sessions/:id/stop ends the session early and stores partial energy and cost', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const { id, reservationId } = await makeScheduledSession();
+  assert.equal((await start(id, token)).status, 200);
+
+  context.mock.timers.tick(12_000);
+  const { status, body } = await stop(id, token);
+  assert.equal(status, 200);
+  assert.equal(body.session.status, 'completed');
+  assert.equal(body.session.energyKwh, 18);
+  assert.equal(body.session.cost, 9.9);
+  assert.equal(body.session.progressPct, 50);
+  assert.equal(body.session.endedAt, nowLocalIso());
+  assert.equal(body.session.isSimulated, true);
+  assert.equal((await stop(id, token)).status, 409);
+  assert.equal(completionCount(reservationId), 1);
+  assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
+});
+
+test('progress stops counting energy at the end of the reservation window', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const { id } = await makeScheduledSession({ endsIn: 1 });
+  context.mock.timers.tick(30_000);
+  assert.equal((await start(id, token)).status, 200);
+
+  context.mock.timers.tick(60_000);
+  const { status, body } = await progress(id, token);
+  assert.equal(status, 200);
+  assert.equal(body.status, 'completed');
+  assert.equal(body.energyKwh, 7.125);
+  assert.equal(body.durationMinutes, 4.75);
+});
+
+test('price changes after the session started do not change its cost (price snapshot)', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const { id, chargerId } = await makeScheduledSession();
+  assert.equal((await start(id, token)).status, 200);
+  context.after(() => t.db.write((tx) => tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [0.55, chargerId])));
+
+  await t.db.write((tx) => tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [0.99, chargerId]));
+  context.mock.timers.tick(12_000);
+  const { status, body } = await progress(id, token);
+  assert.equal(status, 200);
+  assert.equal(body.cost, 9.9);
+});
+
+test('only the owner can start, stop or request progress for a charging session', async (context) => {
+  useSessionClock(context);
+  const owner = await t.loginCustomer();
+  const otherCustomer = await t.loginCustomer({ email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password });
+  const admin = await t.loginAdmin();
+  const { id } = await makeScheduledSession();
+
+  assert.equal((await start(id, otherCustomer)).status, 403);
+  assert.equal((await start(id, admin)).status, 403);
+  assert.equal((await start(id, owner)).status, 200);
+
+  assert.equal((await stop(id, otherCustomer)).status, 403);
+  assert.equal((await stop(id, admin)).status, 403);
+  assert.equal((await progress(id, otherCustomer)).status, 403);
+  assert.equal((await progress(id, admin)).status, 403);
+  assert.equal((await t.request('GET', `/api/sessions/${id}`, { token: admin })).status, 200);
+});
+
+test('reading an expired session finalizes its energy, reservation and notification once', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const other = await t.loginCustomer({ email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password });
+  const { id, reservationId } = await makeScheduledSession({ endsIn: 1 });
+  const reservationEnd = addMinutes(nowLocalIso(), 1);
+  context.mock.timers.tick(30_000);
+  assert.equal((await start(id, token)).status, 200);
+
+  context.mock.timers.tick(60_000);
+  assert.equal((await t.request('GET', `/api/sessions/${id}`, { token: other })).status, 403);
+  assert.equal(completionCount(reservationId), 0);
+  const reads = await Promise.all([
+    t.request('GET', `/api/sessions/${id}`, { token }),
+    t.request('GET', `/api/sessions/${id}`, { token }),
+  ]);
+  for (const { status, body } of reads) {
+    assert.equal(status, 200);
+    assert.equal(body.session.status, 'completed');
+    assert.equal(body.session.endedAt, reservationEnd);
+    assert.equal(body.session.energyKwh, 7.125);
+    assert.equal(body.session.cost, 3.92);
+  }
+  assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
+  assert.equal(completionCount(reservationId), 1);
+});
+
+test('session history closes expired charging sessions only for the signed-in customer', async (context) => {
+  useSessionClock(context);
+  const otherAccount = { email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password };
+  const owner = await t.loginCustomer();
+  const other = await t.loginCustomer(otherAccount);
+  const expired = await makeScheduledSession({ endsIn: 1 });
+  const missed = await makeScheduledSession({ endsIn: 1, chargerLabel: 'B1' });
+  const otherExpired = await makeScheduledSession({ endsIn: 1, chargerLabel: 'A2', customerEmail: otherAccount.email });
+  assert.equal((await start(expired.id, owner)).status, 200);
+  assert.equal((await start(otherExpired.id, other)).status, 200);
+
+  context.mock.timers.tick(34_750);
+  const { status, body } = await t.request('GET', '/api/sessions', { token: owner });
+  assert.equal(status, 200);
+  assert.equal(body.sessions.find((session) => session.id === expired.id).status, 'completed');
+  assert.equal(body.sessions.find((session) => session.id === missed.id).status, 'scheduled');
+  assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [otherExpired.id]).status, 'charging');
+  assert.equal(completionCount(expired.reservationId), 1);
+  assert.equal(completionCount(missed.reservationId), 0);
+  assert.equal(completionCount(otherExpired.reservationId), 0);
+
+  const active = await t.request('GET', '/api/sessions/active', { token: other });
+  assert.equal(active.status, 200);
+  assert.equal(active.body.session, null);
+  assert.equal(completionCount(otherExpired.reservationId), 1);
+});
+
+test('the expiry sweep works across customers on a reopened database before any API read', async (context) => {
+  useSessionClock(context);
+  const otherAccount = { email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password };
+  const owner = await t.loginCustomer();
+  const other = await t.loginCustomer(otherAccount);
+  const first = await makeScheduledSession({ endsIn: 1 });
+  const second = await makeScheduledSession({ endsIn: 1, chargerLabel: 'A2', customerEmail: otherAccount.email });
+  const ongoing = await makeScheduledSession({ chargerLabel: 'B1' });
+  assert.equal((await start(first.id, owner)).status, 200);
+  assert.equal((await start(second.id, other)).status, 200);
+  assert.equal((await start(ongoing.id, owner)).status, 200);
+
+  context.mock.timers.tick(60_000);
+  await t.restart();
+  await completeExpiredSessions(t.db);
+  await completeExpiredSessions(t.db);
+
+  for (const { id, reservationId } of [first, second]) {
+    assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [id]).status, 'completed');
+    assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
+    assert.equal(completionCount(reservationId), 1);
+  }
+  assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [ongoing.id]).status, 'charging');
+  assert.equal(completionCount(ongoing.reservationId), 0);
+});
