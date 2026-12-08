@@ -1,21 +1,22 @@
 // Slot availability and alternative suggestions. OWNER: Berfin (branch dev/berfin-ozcelik).
-// Baseline: GET / returns the slot grid for one station and day (booked slots from reservations).
-// TODO(Berfin): blocked + past slot states, and GET /suggestions (3 or more free alternatives).
+// GET / returns charger and slot states for one station and day.
+// GET /suggestions returns the nearest free alternatives for a time the customer asked for.
 import { Router } from 'express';
-import { badRequest, notFound, notImplemented } from '../lib/errors.js';
-import { isValidLocalIso, parseLocalIso, todayLocal } from '../../shared/time.js';
+import { badRequest, notFound } from '../lib/errors.js';
+import { isValidLocalIso, nowLocalIso, todayLocal } from '../../shared/time.js';
 import { SLOT_MINUTES } from '../../shared/constants.js';
-import { parseId } from '../lib/validate.js';
-import { getStation, listChargersByStation } from '../queries/stations.js';
+import { assertValid, parseId } from '../lib/validate.js';
+import { getCharger, getStation, listChargersByStation } from '../queries/stations.js';
 import { buildDayGrid } from '../queries/availability.js';
-import { BERFIN } from '../../shared/owners.js';
+import { checkReservationTimes } from '../services/reservations/rules.js';
+import { suggestAlternatives } from '../services/reservations/suggestAlternatives.js';
 
 const router = Router();
 
 router.get('/', (req, res) => {
   const stationId = parseId(req.query.stationId, 'stationId');
   const date = req.query.date ?? todayLocal();
-  if (!isValidLocalIso(`${date}T00:00`) || !parseLocalIso(`${date}T00:00`)) {
+  if (typeof date !== 'string' || !isValidLocalIso(`${date}T00:00`)) {
     throw badRequest('Choose a valid date.', { date: 'Use the format YYYY-MM-DD.' });
   }
   const station = getStation(req.db, stationId);
@@ -32,8 +33,16 @@ router.get('/', (req, res) => {
   });
 });
 
-router.get('/suggestions', () => {
-  throw notImplemented(BERFIN, 'Alternative slot suggestions');
+// Example: GET /api/availability/suggestions?chargerId=1&start=2026-12-08T09:00&end=2026-12-08T10:00
+router.get('/suggestions', (req, res) => {
+  const chargerId = parseId(req.query.chargerId, 'chargerId');
+  const { start, end } = req.query;
+
+  // The requested time must follow the same rules as a reservation (rules.js).
+  assertValid(checkReservationTimes(start, end, nowLocalIso()));
+  if (!getCharger(req.db, chargerId)) throw notFound('Charger');
+
+  res.json({ suggestions: suggestAlternatives(req.db, chargerId, start, end) });
 });
 
 export default router;
