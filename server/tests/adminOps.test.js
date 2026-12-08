@@ -2,6 +2,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer } from './helpers/testServer.js';
+import { addDays, todayLocal } from '../../shared/time.js';
 
 let t;
 let admin;
@@ -105,6 +106,40 @@ test('DELETE /api/admin/chargers/:id answers 409 when the charger has reservatio
   assert.equal(deleted.status, 204);
   assert.equal(t.db.get('SELECT COUNT(*) AS n FROM chargers WHERE id = ?', [created.body.charger.id]).n, 0);
 });
-test.todo('POST /api/admin/chargers/:id/blocks refuses a window that overlaps a confirmed reservation (409)');
-test.todo('DELETE /api/admin/chargers/blocks/:blockId removes a block');
+test('POST /api/admin/chargers/:id/blocks refuses a window that overlaps a confirmed reservation (409)', async () => {
+  // 1. A free window far in the future can be blocked, and customers then see the slots as blocked.
+  const charger = t.db.get("SELECT id, station_id FROM chargers WHERE status = 'operational' LIMIT 1");
+  const day = addDays(todayLocal(), 20);
+  const window = { startTime: `${day}T10:00`, endTime: `${day}T11:00`, reason: 'Cable check' };
+  const created = await t.request('POST', `/api/admin/chargers/${charger.id}/blocks`, { token: admin, body: window });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.block.reason, 'Cable check');
+
+  const grid = await t.request('GET', `/api/availability?stationId=${charger.station_id}&date=${day}`, { token: admin });
+  const slot = grid.body.chargers.find((c) => c.id === charger.id).slots.find((s) => s.start === `${day}T10:00`);
+  assert.equal(slot.state, 'blocked');
+
+  // 2. A window over a confirmed reservation is refused and the reservation is named.
+  const booked = t.db.get("SELECT * FROM reservations WHERE status = 'confirmed' ORDER BY start_time DESC LIMIT 1");
+  const clash = { startTime: booked.start_time, endTime: booked.end_time, reason: 'Repair' };
+  const refused = await t.request('POST', `/api/admin/chargers/${booked.charger_id}/blocks`, { token: admin, body: clash });
+  assert.equal(refused.status, 409);
+  assert.ok(refused.body.error.details.reservations.some((r) => r.id === booked.id));
+
+  // 3. End before start is a validation error.
+  const backwards = { startTime: `${day}T12:00`, endTime: `${day}T11:00` };
+  const invalid = await t.request('POST', `/api/admin/chargers/${charger.id}/blocks`, { token: admin, body: backwards });
+  assert.equal(invalid.status, 400);
+  assert.ok(invalid.body.error.details.endTime);
+});
+
+test('DELETE /api/admin/chargers/blocks/:blockId removes a block', async () => {
+  const block = t.db.get('SELECT id FROM availability_blocks LIMIT 1');
+  const removed = await t.request('DELETE', `/api/admin/chargers/blocks/${block.id}`, { token: admin });
+  assert.equal(removed.status, 204);
+  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM availability_blocks WHERE id = ?', [block.id]).n, 0);
+
+  const again = await t.request('DELETE', `/api/admin/chargers/blocks/${block.id}`, { token: admin });
+  assert.equal(again.status, 404);
+});
 test.todo('PATCH /api/admin/reservations/:id/status lets an admin cancel a reservation and notifies the customer');
