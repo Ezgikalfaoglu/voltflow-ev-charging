@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { notImplemented } from '../lib/errors.js';
 import { listAllStations } from '../queries/stations.js';
 import { EDA } from '../../shared/owners.js';
+import { createStation } from '../services/admin/stations.js';
 
 const router = Router();
 
@@ -16,8 +17,9 @@ router.get('/', (req, res) => {
   res.json({ stations: listAllStations(req.db) });
 });
 
-router.post('/', () => {
-  throw notImplemented(EDA, 'Create station');
+router.post('/', async (req, res) => {
+  const station = await createStation(req.db, req.body ?? {});
+  res.status(201).json({ station });
 });
 
 router.put('/:id', () => {
