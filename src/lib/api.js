@@ -77,7 +77,9 @@ export const api = {
   post: (path, body = {}) => request('POST', path, body),
   put: (path, body = {}) => request('PUT', path, body),
   patch: (path, body = {}) => request('PATCH', path, body),
-  delete: (path) => request('DELETE', path),
+  // The body is optional: api.delete('/users/profile', { password }) sends it as JSON,
+  // api.delete('/notifications/3') sends no body and no Content-Type, as before.
+  delete: (path, body) => request('DELETE', path, body),
 };
 
 /** Build a query string, skipping empty values: qs({ q: 'hub', city: '' }) -> '?q=hub' */
