@@ -63,3 +63,24 @@ export async function updateStation(db, id, input) {
   });
   return getStation(db, id);
 }
+
+export async function deleteStation(db, id) {
+  await db.write((tx) => {
+    if (!tx.get('SELECT id FROM stations WHERE id = ?', [id])) throw notFound('Station');
+    const { count } = tx.get(
+      `SELECT COUNT(*) AS count
+         FROM reservations r
+         JOIN chargers c ON c.id = r.charger_id
+        WHERE c.station_id = ?`,
+      [id]
+    );
+    if (count > 0) {
+      throw conflict(
+        'This station has reservation history and cannot be deleted. Set it to inactive instead.',
+        { suggestion: 'inactive' },
+        'HAS_RESERVATIONS'
+      );
+    }
+    tx.run('DELETE FROM stations WHERE id = ?', [id]);
+  });
+}
