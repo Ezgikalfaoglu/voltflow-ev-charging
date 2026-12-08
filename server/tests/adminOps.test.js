@@ -2,7 +2,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer } from './helpers/testServer.js';
-import { addDays, todayLocal } from '../../shared/time.js';
+import { addDays, nowLocalIso, todayLocal } from '../../shared/time.js';
 
 let t;
 let admin;
@@ -142,4 +142,33 @@ test('DELETE /api/admin/chargers/blocks/:blockId removes a block', async () => {
   const again = await t.request('DELETE', `/api/admin/chargers/blocks/${block.id}`, { token: admin });
   assert.equal(again.status, 404);
 });
-test.todo('PATCH /api/admin/reservations/:id/status lets an admin cancel a reservation and notifies the customer');
+
+test('PATCH /api/admin/reservations/:id/status lets an admin cancel a reservation and notifies the customer', async () => {
+  const upcoming = t.db.get(
+    "SELECT * FROM reservations WHERE status = 'confirmed' AND start_time > ? ORDER BY start_time LIMIT 1",
+    [nowLocalIso()]
+  );
+
+  // A customer may not use the admin route.
+  const customer = await t.loginCustomer();
+  const forbidden = await t.request('PATCH', `/api/admin/reservations/${upcoming.id}/status`, { token: customer, body: { status: 'cancelled' } });
+  assert.equal(forbidden.status, 403);
+
+  // Unknown target status.
+  const bad = await t.request('PATCH', `/api/admin/reservations/${upcoming.id}/status`, { token: admin, body: { status: 'deleted' } });
+  assert.equal(bad.status, 400);
+
+  // Admin cancels; the customer gets a notification and the slot is free again.
+  const before = t.db.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?', [upcoming.user_id]).n;
+  const done = await t.request('PATCH', `/api/admin/reservations/${upcoming.id}/status`, { token: admin, body: { status: 'cancelled' } });
+  assert.equal(done.status, 200);
+  assert.equal(done.body.reservation.status, 'cancelled');
+  const note = t.db.get('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 1', [upcoming.user_id]);
+  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?', [upcoming.user_id]).n, before + 1);
+  assert.equal(note.type, 'reservation_cancelled');
+  assert.equal(note.reservation_id, upcoming.id);
+
+  // A cancelled reservation cannot change again (invalid transition).
+  const again = await t.request('PATCH', `/api/admin/reservations/${upcoming.id}/status`, { token: admin, body: { status: 'completed' } });
+  assert.equal(again.status, 409);
+});
