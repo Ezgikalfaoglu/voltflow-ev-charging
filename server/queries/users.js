@@ -24,3 +24,36 @@ export function createUser(db, { name, email, passwordHash }) {
     return tx.get('SELECT * FROM users WHERE id = ?', [lastInsertRowid]);
   });
 }
+
+const PROFILE_COLUMNS = Object.freeze({
+  name: 'name',
+  phone: 'phone',
+  vehicleModel: 'vehicle_model',
+  vehicleConnector: 'vehicle_connector',
+  batteryKwh: 'battery_kwh',
+});
+
+/** Update only the editable fields of the signed-in user's profile. */
+export function updateUserProfile(db, userId, values) {
+  const entries = Object.entries(values).filter(([field]) => Object.hasOwn(PROFILE_COLUMNS, field));
+  if (entries.length === 0) return Promise.resolve(findUserById(db, userId));
+
+  const columns = entries.map(([field]) => `${PROFILE_COLUMNS[field]} = ?`).join(', ');
+  const parameters = [...entries.map(([, value]) => value), userId];
+  return db.write((tx) => {
+    tx.run(`UPDATE users SET ${columns} WHERE id = ?`, parameters);
+    return tx.get('SELECT * FROM users WHERE id = ?', [userId]);
+  });
+}
+
+/** Replace the user's password hash and return whether a row was updated. */
+export function updateUserPassword(db, userId, passwordHash) {
+  return db.write((tx) =>
+    tx.run('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, userId]).changes > 0
+  );
+}
+
+/** Delete the user; database foreign keys cascade to their reservations, sessions and notifications. */
+export function deleteUser(db, userId) {
+  return db.write((tx) => tx.run('DELETE FROM users WHERE id = ?', [userId]).changes > 0);
+}
