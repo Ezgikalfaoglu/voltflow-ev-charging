@@ -7,9 +7,10 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { config } from '../config.js';
 import { requireAuth, signToken } from '../lib/auth.js';
-import { assertValid, isEmail, isText } from '../lib/validate.js';
-import { conflict, unauthorized } from '../lib/errors.js';
-import { createUser, findUserByEmail, toPublicUser } from '../queries/users.js';
+import { assertValid, isEmail } from '../lib/validate.js';
+import { notImplemented, unauthorized } from '../lib/errors.js';
+import { findUserByEmail, toPublicUser } from '../queries/users.js';
+import { MELIKE } from '../../shared/owners.js';
 
 const router = Router();
 
@@ -36,23 +37,8 @@ router.get('/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });
 
-router.post('/register', async (req, res) => {
-  const { name, email, password } = req.body ?? {};
-  const errors = {};
-  if (!isText(name, { min: 2, max: 100 })) errors.name = 'Enter a name with at least 2 characters.';
-  if (!isEmail(email)) errors.email = 'Enter a valid e-mail address.';
-  if (typeof password !== 'string' || password.length < 8 || !/[a-z]/i.test(password) || !/\d/.test(password)) {
-    errors.password = 'Use at least 8 characters, including a letter and a number.';
-  }
-  assertValid(errors);
-
-  const normalizedEmail = email.trim();
-  const passwordHash = await bcrypt.hash(password, config.bcryptRounds);
-  const user = await createUser(req.db, { name: name.trim(), email: normalizedEmail, passwordHash });
-  if (!user) throw conflict('An account with this e-mail address already exists.', { email: 'This e-mail address is already registered.' }, 'EMAIL_TAKEN');
-
-  const token = signToken(user, req.app.locals.jwtSecret, config.tokenTtl);
-  res.status(201).json({ token, user: toPublicUser(user) });
+router.post('/register', () => {
+  throw notImplemented(MELIKE, 'Registration');
 });
 
 export default router;
