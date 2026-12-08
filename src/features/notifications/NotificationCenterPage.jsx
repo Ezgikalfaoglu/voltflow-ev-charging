@@ -1,20 +1,18 @@
 // Notification centre. OWNER: Melike (dev/melike-sahin).
-// Baseline on main: lists the user's stored notifications with an All / Unread switch.
 // Notifications are in-app only. Nothing is e-mailed or pushed, and the UI must not claim otherwise.
-// TODO(Melike): "Mark as read" per item and "Mark all as read" (PATCH endpoints), delete,
-//               call notifyNotificationsChanged() from hooks/useUnreadCount.js afterwards so the
-//               bell updates, empty and error states, link each item to its reservation.
 import { useState } from 'react';
+import Button from '../../components/Button.jsx';
+import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorState from '../../components/ErrorState.jsx';
 import Icon from '../../components/Icon.jsx';
 import LoadingState from '../../components/LoadingState.jsx';
 import PageHeader from '../../components/PageHeader.jsx';
-import StarterNotice from '../../components/StarterNotice.jsx';
+import { useToast } from '../../components/Toast.jsx';
+import { notifyNotificationsChanged } from '../../hooks/useUnreadCount.js';
 import { useAsync } from '../../hooks/useAsync.js';
 import { api } from '../../lib/api.js';
 import { formatRelative } from '../../lib/format.js';
-import { MELIKE } from '../../../shared/owners.js';
 
 const TYPE_ICON = {
   reservation_confirmed: 'check',
@@ -28,17 +26,63 @@ const TYPE_ICON = {
 export default function NotificationCenterPage() {
   const { data, error, loading, reload } = useAsync(() => api.get('/notifications'), []);
   const [filter, setFilter] = useState('all');
+  const [busy, setBusy] = useState('');
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const toast = useToast();
 
   const all = data?.notifications ?? [];
   const shown = filter === 'unread' ? all.filter((n) => !n.isRead) : all;
   const unread = all.filter((n) => !n.isRead).length;
 
+  const markRead = async (id) => {
+    setBusy(`read-${id}`);
+    try {
+      await api.patch(`/notifications/${id}/read`, {});
+      notifyNotificationsChanged();
+      toast.success('Notification marked as read.');
+      reload();
+    } catch (err) {
+      toast.error(err.message || 'Could not update this notification.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const markAllRead = async () => {
+    setBusy('read-all');
+    try {
+      await api.patch('/notifications/read-all', {});
+      notifyNotificationsChanged();
+      toast.success('All notifications marked as read.');
+      reload();
+    } catch (err) {
+      toast.error(err.message || 'Could not update your notifications.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const deleteSelected = async () => {
+    if (pendingDelete === null) return;
+    setBusy('delete');
+    try {
+      await api.delete(`/notifications/${pendingDelete}`);
+      notifyNotificationsChanged();
+      setPendingDelete(null);
+      toast.success('Notification deleted.');
+      reload();
+    } catch (err) {
+      toast.error(err.message || 'Could not delete this notification.');
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <>
       <PageHeader title="Notifications" subtitle="Confirmations, reminders and session updates." />
-      <StarterNotice owner={MELIKE} todo={['Mark one / all as read', 'Delete a notification', 'Update the bell counter after changes']} />
 
-      <div className="row" style={{ marginBottom: 'var(--space-4)' }}>
+      <div className="row" style={{ marginBottom: 'var(--space-4)', justifyContent: 'space-between' }}>
         <div className="tabs" role="tablist" aria-label="Filter notifications">
           <button type="button" role="tab" aria-selected={filter === 'all'} onClick={() => setFilter('all')}>
             All ({all.length})
@@ -47,6 +91,11 @@ export default function NotificationCenterPage() {
             Unread ({unread})
           </button>
         </div>
+        {unread > 0 && (
+          <Button variant="secondary" size="sm" icon="check" onClick={markAllRead} loading={busy === 'read-all'} disabled={Boolean(busy)}>
+            Mark all read
+          </Button>
+        )}
       </div>
 
       {loading && <LoadingState label="Loading notifications..." />}
@@ -73,10 +122,30 @@ export default function NotificationCenterPage() {
               <time className="list__time" dateTime={n.createdAt}>
                 {formatRelative(n.createdAt)}
               </time>
+              <div className="row" aria-label={`Actions for ${n.title}`}>
+                {!n.isRead && (
+                  <Button variant="ghost" size="sm" icon="check" onClick={() => markRead(n.id)} disabled={Boolean(busy)} loading={busy === `read-${n.id}`}>
+                    Mark read
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" icon="trash" onClick={() => setPendingDelete(n.id)} disabled={Boolean(busy)}>
+                  Delete
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
       )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete notification?"
+        message="This notification will be permanently removed from your account."
+        confirmLabel="Delete notification"
+        loading={busy === 'delete'}
+        onConfirm={deleteSelected}
+        onCancel={() => setPendingDelete(null)}
+      />
     </>
   );
 }

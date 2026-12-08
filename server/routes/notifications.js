@@ -1,11 +1,9 @@
 // Notification routes (always scoped to the signed-in user). OWNER: Melike (branch dev/melike-sahin).
-// Baseline: list and unread count.
-// TODO(Melike): PATCH /:id/read, PATCH /read-all, DELETE /:id. A user may only touch their own
-//               notifications (answer 404 for another user's id).
+// Mutations use the authenticated user's id and answer 404 for another user's notification.
 import { Router } from 'express';
-import { notImplemented } from '../lib/errors.js';
-import { countUnread, listNotifications } from '../queries/notifications.js';
-import { MELIKE } from '../../shared/owners.js';
+import { notFound } from '../lib/errors.js';
+import { parseId } from '../lib/validate.js';
+import { countUnread, deleteNotification, listNotifications, markAllNotificationsRead, markNotificationRead } from '../queries/notifications.js';
 
 const router = Router();
 
@@ -19,16 +17,23 @@ router.get('/unread-count', (req, res) => {
   res.json({ count: countUnread(req.db, req.user.id) });
 });
 
-router.patch('/read-all', () => {
-  throw notImplemented(MELIKE, 'Mark all notifications as read');
+router.patch('/read-all', async (req, res) => {
+  const updated = await markAllNotificationsRead(req.db, req.user.id);
+  res.json({ updated });
 });
 
-router.patch('/:id/read', () => {
-  throw notImplemented(MELIKE, 'Mark notification as read');
+router.patch('/:id/read', async (req, res) => {
+  const id = parseId(req.params.id, 'notificationId');
+  const notification = await markNotificationRead(req.db, req.user.id, id);
+  if (!notification) throw notFound('Notification');
+  res.json({ notification });
 });
 
-router.delete('/:id', () => {
-  throw notImplemented(MELIKE, 'Delete notification');
+router.delete('/:id', async (req, res) => {
+  const id = parseId(req.params.id, 'notificationId');
+  const deleted = await deleteNotification(req.db, req.user.id, id);
+  if (!deleted) throw notFound('Notification');
+  res.status(204).end();
 });
 
 export default router;
