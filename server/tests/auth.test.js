@@ -2,6 +2,7 @@
 // Real tests cover the baseline login. Convert each test.todo into a real test while you build the feature.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import { startTestServer, DEMO_ACCOUNTS } from './helpers/testServer.js';
 
 let t;
@@ -51,10 +52,69 @@ test('GET /api/auth/me returns the signed-in user', async () => {
   assert.equal(body.user.role, 'admin');
 });
 
-// ---- Melike: implement these on dev/melike-sahin ---------------------------------------------
-test.todo('register creates a customer account and returns a token');
-test.todo('register rejects an e-mail that is already used (409) regardless of letter case');
-test.todo('register rejects a weak password and an invalid e-mail with field messages (400)');
-test.todo('register never lets the client choose the role (always "customer")');
-test.todo('registered password is stored as a bcrypt hash, not as plain text');
+test('register creates a customer account and returns a token', async () => {
+  const { status, body } = await t.request('POST', '/api/auth/register', {
+    body: { name: 'New Customer', email: 'new.customer@example.com', password: 'SecurePass1!' },
+  });
+  assert.equal(status, 201);
+  assert.ok(body.token.length > 20);
+  assert.equal(body.user.name, 'New Customer');
+  assert.equal(body.user.email, 'new.customer@example.com');
+  assert.equal(body.user.role, 'customer');
+  assert.equal(body.user.passwordHash, undefined);
+  assert.equal(body.user.password_hash, undefined);
+  const { status: loginStatus } = await t.request('POST', '/api/auth/login', {
+    body: { email: 'new.customer@example.com', password: 'SecurePass1!' },
+  });
+  assert.equal(loginStatus, 200);
+});
+
+test('register rejects an e-mail that is already used (409) regardless of letter case', async () => {
+  const { status, body } = await t.request('POST', '/api/auth/register', {
+    body: { name: 'Duplicate Customer', email: 'AYSE@VoltFlow.demo', password: 'SecurePass1!' },
+  });
+  assert.equal(status, 409);
+  assert.equal(body.error.code, 'EMAIL_TAKEN');
+  assert.ok(body.error.details.email);
+});
+
+test('register rejects a weak password and an invalid e-mail with field messages (400)', async () => {
+  const { status, body } = await t.request('POST', '/api/auth/register', {
+    body: { name: 'New Customer', email: 'invalid-email', password: 'weak' },
+  });
+  assert.equal(status, 400);
+  assert.equal(body.error.code, 'VALIDATION_ERROR');
+  assert.ok(body.error.details.email);
+  assert.ok(body.error.details.password);
+});
+
+test('register never lets the client choose the role (always "customer")', async () => {
+  const { status, body } = await t.request('POST', '/api/auth/register', {
+    body: { name: 'Would Be Admin', email: 'would-be-admin@example.com', password: 'SecurePass1!', role: 'admin' },
+  });
+  assert.equal(status, 201);
+  assert.equal(body.user.role, 'customer');
+  assert.equal(t.db.get('SELECT role FROM users WHERE email = ?', ['would-be-admin@example.com']).role, 'customer');
+});
+
+test('registered password is stored as a bcrypt hash, not as plain text', async () => {
+  const password = 'SecurePass1!';
+  await t.request('POST', '/api/auth/register', {
+    body: { name: 'Hashed Customer', email: 'hashed.customer@example.com', password },
+  });
+  const user = t.db.get('SELECT password_hash FROM users WHERE email = ?', ['hashed.customer@example.com']);
+  assert.notEqual(user.password_hash, password);
+  assert.equal(await bcrypt.compare(password, user.password_hash), true);
+});
+
+test('register rejects a missing name and a password without a letter or number', async () => {
+  const { status, body } = await t.request('POST', '/api/auth/register', {
+    body: { name: ' ', email: 'valid@example.com', password: '12345678' },
+  });
+  assert.equal(status, 400);
+  assert.ok(body.error.details.name);
+  assert.ok(body.error.details.password);
+});
+
+// ---- Other auth work stays outside M1 ---------------------------------------------------------
 test.todo('repeated failed logins are throttled (429) and recover after the lock window');
