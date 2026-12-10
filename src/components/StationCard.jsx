@@ -1,4 +1,4 @@
-// Card for one charging station in the directory. OWNER: PM (Melike uses it in the directory).
+// Card for one charging station in directory and landing lists. OWNER: Melike.
 // Props:
 //   station  object from GET /api/stations (name, city, address, status, chargerCount, operationalCount,
 //            maxPowerKw, minPrice, connectorTypes)
@@ -9,7 +9,8 @@ import Icon from './Icon.jsx';
 import { paths } from '../lib/paths.js';
 
 export default function StationCard({ station, to = paths.station(station.id) }) {
-  const free = station.operationalCount;
+  const free = station.availableNowCount ?? station.operationalCount;
+  const availabilityLabel = station.availableNowCount === undefined ? 'chargers ready' : 'available now';
   return (
     <Link to={to} className="card station-card" aria-label={`${station.name}, ${station.city}`}>
       <div className="row row--between">
@@ -35,7 +36,7 @@ export default function StationCard({ station, to = paths.station(station.id) })
           <strong>
             {free}/{station.chargerCount}
           </strong>
-          <span>chargers ready</span>
+          <span>{availabilityLabel}</span>
         </div>
         <div>
           <strong>{station.maxPowerKw} kW</strong>

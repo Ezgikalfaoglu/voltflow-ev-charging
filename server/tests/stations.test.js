@@ -2,6 +2,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer } from './helpers/testServer.js';
+import { todayLocal } from '../../shared/time.js';
 
 let t;
 before(async () => {
@@ -42,7 +43,151 @@ test('unknown and malformed ids give 404 and 400', async () => {
   assert.equal(bad.body.error.code, 'VALIDATION_ERROR');
 });
 
-test.todo('GET /api/stations?q=kizilay matches name or address text, ignoring case and accents');
-test.todo('GET /api/stations?connector=CHAdeMO&minPower=50 filters by connector type and minimum power');
-test.todo('GET /api/stations?city=Istanbul filters by city');
-test.todo('GET /api/stations?available=1 only returns stations with at least one operational charger');
+test('q searches station names case and accent insensitively', async () => {
+  const { status, body } = await t.request('GET', '/api/stations?q=kizilay');
+  assert.equal(status, 200);
+  assert.deepEqual(body.stations.map((station) => station.name), ['VoltFlow Kızılay Hub']);
+});
+
+test('q searches station addresses case and accent insensitively', async () => {
+  const { status, body } = await t.request('GET', '/api/stations?q=Ataturk%20Bulvari');
+  assert.equal(status, 200);
+  assert.deepEqual(body.stations.map((station) => station.name), ['VoltFlow Kızılay Hub']);
+});
+
+test('city filter returns only matching active stations', async () => {
+  const { status, body } = await t.request('GET', '/api/stations?city=istanbul');
+  assert.equal(status, 200);
+  assert.ok(body.stations.length > 0);
+  assert.ok(body.stations.every((station) => station.city === 'Istanbul'));
+});
+
+test('connector and minimum power filters apply to charger data', async () => {
+  const { status, body } = await t.request('GET', '/api/stations?connector=CHAdeMO&minPower=50');
+  assert.equal(status, 200);
+  assert.ok(body.stations.length > 0);
+  assert.ok(body.stations.every((station) => station.connectorTypes.includes('CHAdeMO') && station.maxPowerKw >= 50));
+});
+
+test('minimum power filter can select high-power stations', async () => {
+  const { status, body } = await t.request('GET', '/api/stations?minPower=200');
+  assert.ok(body.stations.length > 0);
+  assert.ok(body.stations.every((station) => station.maxPowerKw >= 200));
+});
+
+test('available filter means free at the current time, respecting reservations, blocks, hours and status', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: new Date(2030, 5, 15, 12, 10, 0) });
+  const today = todayLocal();
+  const now = `${today}T12:10`;
+  const ids = await t.db.write((tx) => {
+    const addStation = (name, openingTime = '00:00', closingTime = '23:30') => tx.run(
+      `INSERT INTO stations (name, address, city, opening_time, closing_time, status)
+       VALUES (?, ?, 'M5 Filter Town', ?, ?, 'active')`,
+      [name, `${name} Street`, openingTime, closingTime]
+    ).lastInsertRowid;
+    const readyId = addStation('M5 Available Now');
+    const reservedId = addStation('M5 Reserved Now');
+    const blockedId = addStation('M5 Blocked Now');
+    const closedId = addStation('M5 Closed Now', '06:00', '12:00');
+    const opensLaterId = addStation('M5 Opens Later', '13:00', '23:30');
+    const offlineId = addStation('M5 Offline Now');
+    const addCharger = (stationId, status = 'operational') => tx.run(
+      'INSERT INTO chargers (station_id, label, connector_type, power_kw, status, price_per_kwh) VALUES (?, ?, ?, ?, ?, ?)',
+      [stationId, 'A1', 'Type2', 50, status, 0.5]
+    ).lastInsertRowid;
+    addCharger(readyId);
+    const reservedCharger = addCharger(reservedId);
+    const blockedCharger = addCharger(blockedId);
+    addCharger(closedId);
+    addCharger(opensLaterId);
+    addCharger(offlineId, 'offline');
+
+    const customerId = tx.get("SELECT id FROM users WHERE role = 'customer' ORDER BY id LIMIT 1").id;
+    const adminId = tx.get("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").id;
+    tx.run(
+      'INSERT INTO reservations (user_id, charger_id, start_time, end_time) VALUES (?, ?, ?, ?)',
+      [customerId, reservedCharger, `${today}T12:00`, `${today}T12:30`]
+    );
+    tx.run(
+      'INSERT INTO availability_blocks (charger_id, start_time, end_time, reason, created_by) VALUES (?, ?, ?, ?, ?)',
+      [blockedCharger, `${today}T12:00`, `${today}T12:30`, 'M5 test block', adminId]
+    );
+    return { readyId, reservedId, blockedId, closedId, opensLaterId, offlineId };
+  });
+
+  const { status, body } = await t.request('GET', '/api/stations?city=M5%20Filter%20Town&available=1');
+  assert.equal(status, 200);
+  assert.deepEqual(body.stations.map((station) => station.id), [ids.readyId]);
+  assert.equal(body.stations[0].availableNowCount, 1);
+
+  for (const booleanQuery of ['available=1', 'available=true', 'availability=true']) {
+    const alias = await t.request('GET', `/api/stations?city=M5%20Filter%20Town&${booleanQuery}`);
+    assert.equal(alias.status, 200);
+    assert.deepEqual(alias.body.stations.map((station) => station.id), [ids.readyId]);
+  }
+
+  const all = await t.request('GET', '/api/stations?city=M5%20Filter%20Town&available=0');
+  const byId = new Map(all.body.stations.map((station) => [station.id, station]));
+  for (const id of [ids.reservedId, ids.blockedId, ids.closedId, ids.opensLaterId, ids.offlineId]) {
+    assert.equal(byId.get(id).availableNowCount, 0);
+  }
+
+  // Prove the reserved charger becomes free later today, yet is correctly excluded "now".
+  const token = await t.loginCustomer();
+  const laterGrid = await t.request('GET', `/api/availability?stationId=${ids.reservedId}&date=${today}`, { token });
+  assert.equal(laterGrid.status, 200);
+  assert.ok(laterGrid.body.chargers[0].slots.some((slot) => slot.start > now && slot.state === 'free'));
+});
+
+test('sort options order stations by name, power, price and availability', async () => {
+  const byName = await t.request('GET', '/api/stations?sort=name');
+  assert.deepEqual(byName.body.stations.map((station) => station.name), [...byName.body.stations.map((station) => station.name)].sort());
+
+  const byPower = await t.request('GET', '/api/stations?sort=power');
+  assert.ok(byPower.body.stations[0].maxPowerKw >= byPower.body.stations.at(-1).maxPowerKw);
+
+  const byPrice = await t.request('GET', '/api/stations?sort=price');
+  assert.ok(byPrice.body.stations[0].minPrice <= byPrice.body.stations.at(-1).minPrice);
+
+  const byAvailability = await t.request('GET', '/api/stations?sort=availability');
+  assert.ok(byAvailability.body.stations[0].availableNowCount >= byAvailability.body.stations.at(-1).availableNowCount);
+});
+
+test('station filters combine and SQL-like search input is treated as plain text', async () => {
+  const { status, body } = await t.request('GET', '/api/stations?q=voltflow&city=Ankara&connector=CCS2&minPower=150');
+  assert.equal(status, 200);
+  assert.ok(body.stations.length > 0);
+  assert.ok(body.stations.every((station) => station.city === 'Ankara' && station.connectorTypes.includes('CCS2') && station.maxPowerKw >= 150));
+
+  const injection = await t.request('GET', '/api/stations?q=%27%20OR%201%3D1--');
+  assert.equal(injection.status, 200);
+  assert.deepEqual(injection.body.stations, []);
+});
+
+test('empty filter results are returned as an empty station list', async () => {
+  const { status, body } = await t.request('GET', '/api/stations?q=no-such-station-should-exist');
+  assert.equal(status, 200);
+  assert.deepEqual(body.stations, []);
+});
+
+test('invalid station filter values return a validation error', async () => {
+  for (const query of [
+    '?connector=Schuko',
+    '?connector=CCS2&connector=Type2',
+    '?city=Ankara&city=Istanbul',
+    '?q=one&q=two',
+    `?q=${'x'.repeat(101)}`,
+    `?city=${'x'.repeat(101)}`,
+    '?minPower=not-a-number',
+    '?minPower=NaN',
+    '?minPower=-10',
+    '?minPower=Infinity',
+    '?available=yes',
+    '?availability=maybe',
+    '?sort=price;DROP%20TABLE%20stations',
+  ]) {
+    const { status, body } = await t.request('GET', `/api/stations${query}`);
+    assert.equal(status, 400, `${query} should be rejected`);
+    assert.equal(body.error.code, 'VALIDATION_ERROR');
+  }
+});
