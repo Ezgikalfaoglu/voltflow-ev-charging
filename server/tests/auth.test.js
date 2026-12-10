@@ -1,5 +1,4 @@
-// Authentication tests. OWNER: Melike (dev/melike-sahin).
-// Real tests cover the baseline login. Convert each test.todo into a real test while you build the feature.
+// Authentication and registration API tests. OWNER: Melike (dev/melike-sahin).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
@@ -116,5 +115,39 @@ test('register rejects a missing name and a password without a letter or number'
   assert.ok(body.error.details.password);
 });
 
-// ---- Other auth work stays outside M1 ---------------------------------------------------------
-test.todo('repeated failed logins are throttled (429) and recover after the lock window');
+test('register rejects names outside 2 to 80 characters and passwords without a digit', async () => {
+  const tooShort = await t.request('POST', '/api/auth/register', {
+    body: { name: 'A', email: 'short.name@example.com', password: 'SecurePass1!' },
+  });
+  assert.equal(tooShort.status, 400);
+  assert.ok(tooShort.body.error.details.name);
+
+  const tooLong = await t.request('POST', '/api/auth/register', {
+    body: { name: 'N'.repeat(81), email: 'long.name@example.com', password: 'SecurePass1!' },
+  });
+  assert.equal(tooLong.status, 400);
+  assert.ok(tooLong.body.error.details.name);
+
+  const noDigit = await t.request('POST', '/api/auth/register', {
+    body: { name: 'No Digit', email: 'no.digit@example.com', password: 'SecurePassword!' },
+  });
+  assert.equal(noDigit.status, 400);
+  assert.ok(noDigit.body.error.details.password);
+});
+
+test('repeated failed logins are throttled (429) and recover after the lock window', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: new Date(2030, 5, 15, 12, 0, 0) });
+  const credentials = { email: DEMO_ACCOUNTS.customer.email, password: 'WrongPassword1!' };
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    assert.equal((await t.request('POST', '/api/auth/login', { body: credentials })).status, 401);
+  }
+  const limited = await t.request('POST', '/api/auth/login', { body: credentials });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.body.error.code, 'LOGIN_RATE_LIMITED');
+
+  context.mock.timers.tick(15 * 60 * 1000 + 1);
+  const recovered = await t.request('POST', '/api/auth/login', {
+    body: { email: DEMO_ACCOUNTS.customer.email, password: DEMO_ACCOUNTS.customer.password },
+  });
+  assert.equal(recovered.status, 200);
+});

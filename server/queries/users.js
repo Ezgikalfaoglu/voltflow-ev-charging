@@ -1,4 +1,4 @@
-// User queries. OWNER: Melike. Baseline contains the reads needed for login and registration.
+// Authentication and profile user queries. OWNER: Melike.
 import { camelRow } from '../lib/rows.js';
 
 /** Remove the password hash and convert to camelCase. Always use this before sending a user to the client. */

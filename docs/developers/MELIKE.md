@@ -29,9 +29,9 @@ Effort: **39 points** (about one point is one focused hour including tests). The
 ### M1 Register (5 points, assigned to Melike)
 
 * **Frontend:** `RegisterPage.jsx`: enable the form (name, e-mail, password, confirm password, optional vehicle model, connector and battery size), live validation with `validators.js`, `Input` error messages, submit button with `loading`, call `register()` from `useAuth()` which signs the user in, redirect with `homePathFor(user)`, toast on success. Show server `details` next to the fields (for example "This e-mail is already registered").
-* **Backend:** `POST /api/auth/register` in `auth.js`: validate name (2 to 80 chars), e-mail format, password (min 8 chars, at least one letter and one digit), optional vehicle fields (connector must be CCS2, CHAdeMO or Type2, battery 10 to 200 kWh). Hash with `bcrypt.hash(password, config.bcryptRounds)`. Role is always `customer` and the request body is never allowed to set it. Return `201 {token, user}` like login does. Optional extra: throttle repeated failed logins (429).
+* **Backend:** `POST /api/auth/register` in `auth.js`: validate name (2 to 80 chars), e-mail format, password (min 8 chars, at least one letter and one digit), optional vehicle fields (connector must be CCS2, CHAdeMO or Type2, battery 10 to 200 kWh). Hash with `bcrypt.hash(password, config.bcryptRounds)`. Role is always `customer` and the request body is never allowed to set it. Return `201 {token, user}` like login does. Login throttles repeated failures per IP and normalized e-mail with a 15-minute lock after five failures (`429 LOGIN_RATE_LIMITED`).
 * **Database operations:** `SELECT` by e-mail (case insensitive, the column is `COLLATE NOCASE`), `INSERT INTO users`, optionally `INSERT INTO notifications` (welcome message, type `system`). Duplicate e-mail answers `409 EMAIL_TAKEN`.
-* **Tests:** In `auth.test.js` turn these into real tests: register creates a customer and returns a token; duplicate e-mail (also with different letter case) gives 409; weak password and invalid e-mail give 400 with field messages; role cannot be chosen; stored password is a bcrypt hash; (optional) login throttling.
+* **Tests:** `auth.test.js` covers registration, duplicate e-mail (also with different letter case), invalid fields, role assignment, password hashing and deterministic login-throttle recovery.
 
 ### M2 Profile, password and account deletion (6 points, assigned to Melike)
 
@@ -43,9 +43,9 @@ Effort: **39 points** (about one point is one focused hour including tests). The
 ### M3 Notification centre (6 points, assigned to Melike)
 
 * **Frontend:** `NotificationCenterPage.jsx`: "Mark as read" per item, "Mark all as read", delete with a small confirm, All and Unread tabs already exist. After every change call `notifyNotificationsChanged()` from `src/hooks/useUnreadCount.js` so the bell in the navbar updates immediately. Show a relative time and link a notification to its reservation when `reservationId` is set (use `paths.reservations`).
-* **Backend:** `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`, `DELETE /api/notifications/:id` in `notifications.js`. A user can only touch their own rows (answer 404, not 403, for someone else's id so ids cannot be probed). Stretch: a reminder job that creates one `reservation_reminder` per upcoming reservation (no duplicates) when it starts within 24 hours; run it on server start and then every 10 minutes from `server/services/accounts/`.
+* **Backend:** `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`, `DELETE /api/notifications/:id` in `notifications.js`. A user can only touch their own rows (answer 404, not 403, for someone else's id so ids cannot be probed). The optional reminder generator in `server/services/accounts/reminders.js` creates one `reservation_reminder` per confirmed reservation starting within 24 hours; it is idempotent. Automatic scheduling is deferred because the server entry point is PM-owned.
 * **Database operations:** `UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?`, `UPDATE ... WHERE user_id = ? AND is_read = 0`, `DELETE FROM notifications WHERE id = ? AND user_id = ?`. Notifications are in-app only. Do not write text that suggests an e-mail or push message was sent.
-* **Tests:** `notifications.test.js`: mark one, mark all, other user's notification gives 404, delete, (stretch) reminder without duplicates.
+* **Tests:** `notifications.test.js`: mark one, mark all, other user's notification gives 404, delete, and reminder generation without duplicates.
 
 ### M4 Manage prices (6 points, assigned to Melike)
 
@@ -63,17 +63,17 @@ Effort: **39 points** (about one point is one focused hour including tests). The
 
 ### M6 Station details (3 points, assigned to Melike)
 
-* **Frontend:** `StationDetailsPage.jsx`: a "Check availability" button per charger row that opens `paths.availability(station.id)` with that charger highlighted, opening hours shown as "Open 06:00 to 22:00", a "View on map" link built from latitude and longitude (`https://www.openstreetmap.org/?mlat=..&mlon=..`), clear message for an unknown or inactive station.
-* **Backend:** none (the endpoint exists).
+* **Frontend:** `StationDetailsPage.jsx`: charger availability and reservation shortcuts, opening hours shown as "Open 06:00 to 22:00", a "View on map" link built from latitude and longitude (`https://www.openstreetmap.org/?mlat=..&mlon=..`), and a clear message for an unknown or inactive station. The shared availability page currently accepts a station but not a charger preselection; charger highlighting requires a follow-up in Berfin's owned page.
+* **Backend:** `GET /stations/:id` returns an `availableNow` boolean for each charger, using the same current-time rules as the M5 directory.
 * **Database operations:** none.
-* **Tests:** Covered by `stations.test.js` (details and 404).
+* **Tests:** `stations.test.js` covers detail response fields, current-time availability for free, reserved, blocked, closed, future-opening and offline chargers, and missing/inactive stations.
 
 ### M7 Tests and documentation for your area (6 points, assigned to Melike)
 
 * **Frontend:** Keep the file header comments of your files up to date. Delete every `StarterNotice` you replace.
 * **Backend:** Keep `docs/developers/MELIKE.md` accurate if you change plans; tell the PM about contract changes before coding them.
 * **Database operations:** none
-* **Tests:** All `test.todo` lines in `auth.test.js`, `users.test.js`, `notifications.test.js`, `stations.test.js`, `pricing.test.js` become real tests. Add a negative test for every validation rule.
+* **Tests:** The Melike-owned `auth.test.js`, `users.test.js`, `notifications.test.js`, `stations.test.js` and `pricing.test.js` contain no remaining TODO tests. Negative cases cover the current validation and authorization rules. The two TODO tests left in `adminOps.test.js` belong to Eda.
 
 ## 4. Files and folders you own
 

@@ -1,30 +1,57 @@
-// One station with its chargers. OWNER: Melike (dev/melike-sahin).
-// Baseline on main: station facts, amenities and a read-only charger table.
-// TODO(Melike): per-charger "Check availability" button that opens the availability page with the
-//               charger preselected, opening hours display, a map link built from latitude/longitude,
-//               "not found" state with a way back to the directory.
+// Station details, live-at-request availability and per-charger shortcuts. OWNER: Melike.
 import { useParams } from 'react-router-dom';
+import Badge, { StatusBadge } from '../../components/Badge.jsx';
 import Button from '../../components/Button.jsx';
 import DataTable from '../../components/DataTable.jsx';
+import EmptyState from '../../components/EmptyState.jsx';
 import ErrorState from '../../components/ErrorState.jsx';
 import Icon from '../../components/Icon.jsx';
 import LoadingState from '../../components/LoadingState.jsx';
 import PageHeader from '../../components/PageHeader.jsx';
-import StarterNotice from '../../components/StarterNotice.jsx';
-import { StatusBadge } from '../../components/Badge.jsx';
 import { useAsync } from '../../hooks/useAsync.js';
 import { api } from '../../lib/api.js';
 import { formatPrice } from '../../lib/format.js';
 import { paths } from '../../lib/paths.js';
-import { MELIKE } from '../../../shared/owners.js';
 
-const COLUMNS = [
-  { key: 'label', header: 'Charger', sortable: true },
-  { key: 'connectorType', header: 'Connector', sortable: true },
-  { key: 'powerKw', header: 'Power', numeric: true, sortable: true, render: (c) => `${c.powerKw} kW` },
-  { key: 'pricePerKwh', header: 'Price', numeric: true, sortable: true, render: (c) => formatPrice(c.pricePerKwh) },
-  { key: 'status', header: 'Status', render: (c) => <StatusBadge status={c.status} /> },
-];
+function columnsForStation(stationId) {
+  return [
+    { key: 'label', header: 'Charger', sortable: true },
+    { key: 'connectorType', header: 'Connector', sortable: true },
+    { key: 'powerKw', header: 'Power', numeric: true, sortable: true, render: (c) => `${c.powerKw} kW` },
+    { key: 'pricePerKwh', header: 'Price', numeric: true, sortable: true, render: (c) => formatPrice(c.pricePerKwh) },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (charger) => (
+        <div className="stack" style={{ gap: 'var(--space-1)' }}>
+          <StatusBadge status={charger.status} />
+          <Badge tone={charger.availableNow ? 'success' : 'neutral'}>
+            {charger.availableNow ? 'Available now' : 'Not available now'}
+          </Badge>
+        </div>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (charger) => (
+        <div className="row">
+          <Button size="sm" variant="secondary" to={paths.availability(stationId)} aria-label={`Check availability for charger ${charger.label}`}>
+            Find slots
+          </Button>
+          <Button
+            size="sm"
+            variant="accent"
+            to={paths.newReservation(`?station=${stationId}&charger=${charger.id}`)}
+            aria-label={`Start a reservation for charger ${charger.label}`}
+          >
+            Reserve
+          </Button>
+        </div>
+      ),
+    },
+  ];
+}
 
 export default function StationDetailsPage() {
   const { id } = useParams();
@@ -53,7 +80,6 @@ export default function StationDetailsPage() {
           </>
         }
       />
-      <StarterNotice owner={MELIKE} todo={['Per-charger availability shortcut', 'Opening hours and map link']} />
 
       <div className="grid grid--2" style={{ marginBottom: 'var(--space-5)' }}>
         <section className="card card__body">
@@ -71,19 +97,34 @@ export default function StationDetailsPage() {
           <h2 style={{ marginBottom: 'var(--space-3)' }}>Details</h2>
           <dl className="definition">
             <dt>Opening hours</dt>
-            <dd>{station.openingTime} to {station.closingTime}</dd>
+            <dd>Open {station.openingTime} to {station.closingTime}</dd>
             <dt>Chargers</dt>
-            <dd>{station.operationalCount} of {station.chargerCount} ready</dd>
+            <dd>{station.chargers.filter((charger) => charger.availableNow).length} of {station.chargerCount} available now</dd>
             <dt>Highest power</dt>
             <dd>{station.maxPowerKw} kW</dd>
             <dt>Status</dt>
             <dd><StatusBadge status={station.status} /></dd>
           </dl>
+          {Number.isFinite(station.latitude) && Number.isFinite(station.longitude) ? (
+            <a
+              className="btn btn--secondary"
+              href={`https://www.openstreetmap.org/?mlat=${station.latitude}&mlon=${station.longitude}#map=16/${station.latitude}/${station.longitude}`}
+              target="_blank"
+              rel="noreferrer"
+              style={{ marginTop: 'var(--space-4)' }}
+            >
+              View on map <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          ) : <p className="muted small" style={{ marginTop: 'var(--space-4)' }}>Map coordinates are not available.</p>}
         </section>
       </div>
 
       <h2 style={{ marginBottom: 'var(--space-3)' }}>Chargers</h2>
-      <DataTable columns={COLUMNS} rows={station.chargers} caption={`Chargers at ${station.name}`} emptyMessage="This station has no chargers yet." />
+      {station.chargers.length > 0 ? (
+        <DataTable columns={columnsForStation(station.id)} rows={station.chargers} caption={`Chargers at ${station.name}`} emptyMessage="This station has no chargers yet." />
+      ) : (
+        <div className="card"><EmptyState icon="bolt" title="No chargers at this station" message="There are no charging devices to show right now." /></div>
+      )}
     </>
   );
 }

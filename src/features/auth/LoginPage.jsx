@@ -1,7 +1,4 @@
-// Sign-in page. OWNER: Melike (dev/melike-sahin).
-// Baseline on main: working login with client validation, server error display and demo accounts.
-// TODO(Melike): remember-me or session-expiry message, lockout message after repeated failures
-//               (HTTP 429), polish and accessibility review, remove the demo box if the team agrees.
+// Sign-in page with client validation and server rate-limit feedback. OWNER: Melike (dev/melike-sahin).
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Button from '../../components/Button.jsx';
