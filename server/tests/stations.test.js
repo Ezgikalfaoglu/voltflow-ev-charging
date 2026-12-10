@@ -33,7 +33,18 @@ test('station details include the chargers', async () => {
   const { status, body } = await t.request('GET', '/api/stations/1');
   assert.equal(status, 200);
   assert.equal(body.station.chargers.length, 4);
-  assert.deepEqual(Object.keys(body.station.chargers[0]).sort(), ['connectorType', 'createdAt', 'id', 'label', 'powerKw', 'pricePerKwh', 'stationId', 'status']);
+  assert.deepEqual(Object.keys(body.station.chargers[0]).sort(), ['availableNow', 'connectorType', 'createdAt', 'id', 'label', 'powerKw', 'pricePerKwh', 'stationId', 'status']);
+  assert.ok(body.station.chargers.every((charger) => typeof charger.availableNow === 'boolean'));
+});
+
+test('station details return an empty charger list for an active station without devices', async () => {
+  const stationId = await t.db.write((tx) => tx.run(
+    `INSERT INTO stations (name, address, city, opening_time, closing_time, status)
+     VALUES ('M7 Empty Charger Station', 'Test Road 1', 'Test City', '06:00', '22:00', 'active')`
+  ).lastInsertRowid);
+  const { status, body } = await t.request('GET', `/api/stations/${stationId}`);
+  assert.equal(status, 200);
+  assert.deepEqual(body.station.chargers, []);
 });
 
 test('unknown and malformed ids give 404 and 400', async () => {
@@ -137,6 +148,18 @@ test('available filter means free at the current time, respecting reservations, 
   const laterGrid = await t.request('GET', `/api/availability?stationId=${ids.reservedId}&date=${today}`, { token });
   assert.equal(laterGrid.status, 200);
   assert.ok(laterGrid.body.chargers[0].slots.some((slot) => slot.start > now && slot.state === 'free'));
+
+  for (const [stationId, expected] of [
+    [ids.readyId, true],
+    [ids.reservedId, false],
+    [ids.blockedId, false],
+    [ids.closedId, false],
+    [ids.opensLaterId, false],
+    [ids.offlineId, false],
+  ]) {
+    const detail = await t.request('GET', `/api/stations/${stationId}`);
+    assert.equal(detail.body.station.chargers[0].availableNow, expected);
+  }
 });
 
 test('sort options order stations by name, power, price and availability', async () => {

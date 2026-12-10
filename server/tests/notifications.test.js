@@ -1,7 +1,8 @@
-// Notification tests. OWNER: Melike (dev/melike-sahin).
+// Notification and reminder tests. OWNER: Melike (dev/melike-sahin).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer } from './helpers/testServer.js';
+import { createUpcomingReservationReminders } from '../services/accounts/reminders.js';
 
 let t;
 before(async () => {
@@ -113,5 +114,34 @@ test('notification mutations return 404 for a missing id and 400 for malformed i
   }
 });
 
-// The reminder scheduler is explicitly outside M3; leave its specification visible for later work.
-test.todo('reminder job creates one reservation_reminder notification per upcoming reservation (no duplicates)');
+test('reminder job creates one reservation_reminder notification per upcoming reservation (no duplicates)', async () => {
+  const now = '2030-06-15T10:00';
+  const customerId = t.db.get("SELECT id FROM users WHERE role = 'customer' ORDER BY id LIMIT 1").id;
+  const chargerId = t.db.get('SELECT id FROM chargers ORDER BY id LIMIT 1').id;
+  const reservationIds = await t.db.write((tx) => {
+    const addReservation = (startTime, status = 'confirmed') => tx.run(
+      'INSERT INTO reservations (user_id, charger_id, start_time, end_time, status) VALUES (?, ?, ?, ?, ?)',
+      [customerId, chargerId, startTime, `${startTime.slice(0, 11)}${String(Number(startTime.slice(11, 13)) + 1).padStart(2, '0')}:${startTime.slice(14)}`, status]
+    ).lastInsertRowid;
+    return {
+      soon: addReservation('2030-06-15T12:00'),
+      atBoundary: addReservation('2030-06-16T10:00'),
+      tooLate: addReservation('2030-06-16T10:01'),
+      cancelled: addReservation('2030-06-15T13:00', 'cancelled'),
+      startsNow: addReservation(now),
+    };
+  });
+
+  const generated = await Promise.all([
+    createUpcomingReservationReminders(t.db, now),
+    createUpcomingReservationReminders(t.db, now),
+  ]);
+  assert.deepEqual([...generated].sort(), [0, 2]);
+  const reminders = t.db.all(
+    "SELECT reservation_id, user_id, type, title, message FROM notifications WHERE type = 'reservation_reminder' AND reservation_id IN (?, ?, ?, ?, ?) ORDER BY reservation_id",
+    Object.values(reservationIds)
+  );
+  assert.deepEqual(reminders.map((reminder) => reminder.reservation_id), [reservationIds.soon, reservationIds.atBoundary].sort((a, b) => a - b));
+  assert.ok(reminders.every((reminder) => reminder.user_id === customerId && reminder.type === 'reservation_reminder'));
+  assert.ok(reminders.every((reminder) => reminder.title === 'Upcoming reservation' && reminder.message.includes('Charger')));
+});

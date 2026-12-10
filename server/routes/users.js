@@ -1,7 +1,4 @@
-// Profile routes for the signed-in user. OWNER: Melike (branch dev/melike-sahin).
-// Baseline: GET /profile.
-// TODO(Melike): PUT /profile (name, phone, vehicle), PUT /password (current + new password),
-//               DELETE /profile (delete own account after password confirmation).
+// Profile, password and account management for the signed-in user. OWNER: Melike.
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { config } from '../config.js';
