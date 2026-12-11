@@ -83,8 +83,12 @@ test('cancelling a future reservation frees the slot, cancels its session and no
 test('an upcoming reservation can be cancelled without a linked charging session', async () => {
   const token = await t.loginCustomer();
   const list = await t.request('GET', '/api/reservations?status=confirmed', { token });
-  const reservation = list.body.reservations.find((r) => r.startTime > nowLocalIso() && r.sessionId === null);
-  assert.ok(reservation);
+  const upcoming = list.body.reservations.find((r) => r.startTime > nowLocalIso());
+  assert.ok(upcoming);
+  // Older data can hold a reservation without its charging session; remove it to recreate that case.
+  await t.db.write((tx) => tx.run('DELETE FROM charging_sessions WHERE reservation_id = ?', [upcoming.id]));
+  const reservation = (await t.request('GET', `/api/reservations/${upcoming.id}`, { token })).body.reservation;
+  assert.equal(reservation.sessionId, null);
 
   const response = await t.request('PATCH', `/api/reservations/${reservation.id}/cancel`, { token });
   assert.equal(response.status, 200);

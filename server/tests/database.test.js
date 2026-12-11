@@ -137,3 +137,20 @@ test('a wrong password gives a clear message', async () => {
   const settings = { ...testDatabaseSettings(), password: 'certainly-not-the-password' };
   await assert.rejects(DbService.createDatabaseIfMissing(settings), /DB_USER and DB_PASSWORD/);
 });
+
+test('every seeded confirmed or cancelled reservation has a charging session, like bookings made in the app', () =>
+  withDatabase(async (db) => {
+    const missing = await count(
+      db,
+      `SELECT COUNT(*) AS n FROM reservations r LEFT JOIN charging_sessions cs ON cs.reservation_id = r.id
+        WHERE cs.id IS NULL`
+    );
+    assert.equal(missing, 0);
+    const wrong = await count(
+      db,
+      `SELECT COUNT(*) AS n FROM reservations r JOIN charging_sessions cs ON cs.reservation_id = r.id
+        WHERE (r.status = 'cancelled' AND cs.status <> 'cancelled')
+           OR (r.status = 'confirmed' AND cs.status NOT IN ('scheduled', 'charging'))`
+    );
+    assert.equal(wrong, 0);
+  }));
