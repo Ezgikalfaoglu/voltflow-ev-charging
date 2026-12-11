@@ -1,20 +1,38 @@
 // Admin analytics. OWNER: Eda (branch dev/turkan-eda-ulucay). Mounted at /api/admin/analytics.
-// Baseline: GET /summary (headline numbers and reservations per day).
-// TODO(Eda): GET /usage?from=&to= with usage per station and charger, utilisation %,
-//            revenue per day and peak hours, for the Usage Statistics page.
+// GET /summary: headline numbers, reservations per day and the sessions charging now (dashboard).
+// GET /usage?from=&to=: usage per station and charger, utilisation %, peak hours and energy and
+//   revenue per day for the Usage Statistics page (E5). Without dates: the last 30 days.
 import { Router } from 'express';
-import { notImplemented } from '../lib/errors.js';
-import { getSummary, reservationsPerDay } from '../queries/analytics.js';
-import { EDA } from '../../shared/owners.js';
+import { badRequest } from '../lib/errors.js';
+import { assertValid } from '../lib/validate.js';
+import { chargingNow, getSummary, reservationsPerDay, usageReport } from '../queries/analytics.js';
+import { addDays, todayLocal } from '../../shared/time.js';
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_DAYS = 366;
 
 const router = Router();
 
 router.get('/summary', (req, res) => {
-  res.json({ summary: getSummary(req.db), reservationsPerDay: reservationsPerDay(req.db, 14) });
+  res.json({
+    summary: getSummary(req.db),
+    reservationsPerDay: reservationsPerDay(req.db, 14),
+    chargingNow: chargingNow(req.db),
+  });
 });
 
-router.get('/usage', () => {
-  throw notImplemented(EDA, 'Usage statistics');
+router.get('/usage', (req, res) => {
+  const to = req.query.to || todayLocal();
+  const from = req.query.from || addDays(to, -29);
+  const errors = {};
+  if (!DATE.test(from)) errors.from = 'Use the format YYYY-MM-DD.';
+  if (!DATE.test(to)) errors.to = 'Use the format YYYY-MM-DD.';
+  assertValid(errors);
+  if (from > to) throw badRequest('The start date must be before the end date.', { from: 'Must be before the end date.' });
+  if (addDays(from, MAX_DAYS - 1) < to) {
+    throw badRequest(`Choose at most ${MAX_DAYS} days.`, { to: `At most ${MAX_DAYS} days after the start date.` });
+  }
+  res.json(usageReport(req.db, from, to));
 });
 
 export default router;

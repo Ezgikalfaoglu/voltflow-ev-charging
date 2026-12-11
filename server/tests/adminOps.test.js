@@ -47,8 +47,59 @@ test('admin reservation list supports a status filter and rejects unknown status
 });
 
 // ---- Eda: implement these on dev/turkan-eda-ulucay -------------------------------------------
-test.todo('GET /api/admin/analytics/usage returns usage per station and charger for a date range');
-test.todo('usage statistics: revenue and energy equal the sums of the completed sessions in the range');
+test('analytics summary lists the sessions that are charging now (admin dashboard)', async () => {
+  const { body } = await t.request('GET', '/api/admin/analytics/summary', { token: admin });
+  const expected = t.db.get("SELECT COUNT(*) AS n FROM charging_sessions WHERE status = 'charging'").n;
+  assert.equal(body.chargingNow.length, expected);
+  for (const row of body.chargingNow) {
+    assert.ok(row.customerName && row.stationName && row.chargerLabel && row.reservationEnd);
+  }
+});
+
+test('GET /api/admin/analytics/usage returns usage per station and charger for a date range', async () => {
+  const from = addDays(todayLocal(), -14);
+  const to = todayLocal();
+  const { status, body } = await t.request('GET', `/api/admin/analytics/usage?from=${from}&to=${to}`, { token: admin });
+  assert.equal(status, 200);
+  assert.equal(body.perDay.length, 15); // every day of the range, also days without reservations
+  assert.equal(body.perHour.length, 24);
+  assert.equal(body.perStation.length, t.db.get('SELECT COUNT(*) AS n FROM stations').n);
+  assert.equal(body.perCharger.length, t.db.get('SELECT COUNT(*) AS n FROM chargers').n);
+  for (const s of body.perStation) assert.ok(s.utilisationPct >= 0 && s.utilisationPct <= 100);
+
+  // The reservation counts agree with a hand-written query.
+  const expected = t.db.get(
+    "SELECT COUNT(*) AS n FROM reservations WHERE status != 'cancelled' AND substr(start_time, 1, 10) BETWEEN ? AND ?",
+    [from, to]
+  ).n;
+  assert.equal(body.perStation.reduce((sum, s) => sum + s.reservations, 0), expected);
+  assert.equal(body.perHour.reduce((sum, h) => sum + h.count, 0), expected);
+
+  // Bad ranges are refused.
+  const backwards = await t.request('GET', `/api/admin/analytics/usage?from=${to}&to=${from}`, { token: admin });
+  assert.equal(backwards.status, 400);
+  const tooLong = await t.request('GET', '/api/admin/analytics/usage?from=2020-01-01&to=2026-01-01', { token: admin });
+  assert.equal(tooLong.status, 400);
+  const badDate = await t.request('GET', '/api/admin/analytics/usage?from=yesterday', { token: admin });
+  assert.equal(badDate.status, 400);
+});
+
+test('usage statistics: revenue and energy equal the sums of the completed sessions in the range', async () => {
+  const from = addDays(todayLocal(), -30);
+  const to = todayLocal();
+  const { body } = await t.request('GET', `/api/admin/analytics/usage?from=${from}&to=${to}`, { token: admin });
+  const sums = t.db.get(
+    `SELECT COALESCE(SUM(cs.energy_kwh), 0) AS energy, COALESCE(SUM(cs.cost), 0) AS revenue
+       FROM charging_sessions cs JOIN reservations r ON r.id = cs.reservation_id
+      WHERE cs.status = 'completed' AND r.status != 'cancelled' AND substr(r.start_time, 1, 10) BETWEEN ? AND ?`,
+    [from, to]
+  );
+  const revenue = body.perDay.reduce((sum, d) => sum + d.revenue, 0);
+  const energy = body.perStation.reduce((sum, s) => sum + s.energyKwh, 0);
+  assert.ok(sums.revenue > 0, 'the seed has completed sessions in the last 30 days');
+  assert.ok(Math.abs(revenue - sums.revenue) < 0.05, `revenue ${revenue} vs ${sums.revenue}`);
+  assert.ok(Math.abs(energy - sums.energy) < 0.5, `energy ${energy} vs ${sums.energy}`);
+});
 test('POST /api/admin/chargers creates a charger and validates connector, power and price', async () => {
   const body = {
     stationId: 1,
