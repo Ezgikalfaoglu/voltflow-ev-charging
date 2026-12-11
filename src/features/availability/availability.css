@@ -43,6 +43,23 @@
   white-space: normal;
 }
 
+/* The charger chosen on the station page ("Find slots"). */
+.availability-calendar .avail__row--highlighted {
+  border-radius: var(--radius-md);
+  background: var(--teal-50);
+  box-shadow: inset 4px 0 0 var(--teal-500);
+}
+
+.availability-calendar .avail__row--highlighted .avail__label {
+  background: var(--teal-50);
+}
+
+.availability-calendar .avail__chosen {
+  margin-block-start: var(--space-1);
+  font-weight: 600;
+  color: var(--teal-800);
+}
+
 @media (max-width: 640px) {
   .availability-calendar {
     --availability-label-width: 9rem;

@@ -22,6 +22,7 @@ Status column: **works** = implemented on `main`; **501** = answers `501 NOT_IMP
 | 403 | `FORBIDDEN` | Signed in but not allowed (wrong role or someone else's data) |
 | 404 | `NOT_FOUND` | Unknown id or route |
 | 409 | `CONFLICT`, `SLOT_UNAVAILABLE`, `EMAIL_TAKEN`, `HAS_RESERVATIONS` | State conflict |
+| 429 | `LOGIN_RATE_LIMITED` | Too many failed sign-in attempts; wait for the lock window (see Auth) |
 | 501 | `NOT_IMPLEMENTED` | Feature still on a developer branch |
 
 Access: **Public** needs no token, **User** any signed-in account, **Customer**, **Admin** role specific. Admin routes are protected for the whole `/api/admin` prefix.
@@ -30,11 +31,21 @@ Access: **Public** needs no token, **User** any signed-in account, **Customer**,
 
 | Method and path | Access | Status | Request | Response |
 | --- | --- | --- | --- | --- |
-| `POST /auth/login` | Public | works | `{email, password}` | `200 {token, user}`; `401 INVALID_CREDENTIALS` |
+| `POST /auth/login` | Public | works | `{email, password}` | `200 {token, user}`; `401 INVALID_CREDENTIALS`; `429 LOGIN_RATE_LIMITED` after repeated failures (see below) |
 | `GET /auth/me` | User | works | | `{user}` |
 | `POST /auth/register` | Public | 501 | `{name, email, password, phone?, vehicleModel?, vehicleConnector?, batteryKwh?}` | `201 {token, user}`; `409 EMAIL_TAKEN`; `400` password < 8 chars, no letter or digit, invalid e-mail. Role is always `customer`; the client can never choose it. |
 
 `user`: `{id, name, email, role, phone, vehicleModel, vehicleConnector, batteryKwh, createdAt}` (never the hash).
+
+**Login throttling.** Failed attempts are counted per client IP and e-mail (letter case ignored).
+The 5th failure within 15 minutes locks that pair for 15 minutes: the 5th attempt and every attempt during the lock answer
+
+```json
+{ "error": { "code": "LOGIN_RATE_LIMITED", "message": "Too many unsuccessful sign-in attempts. Please try again in 15 minutes." } }
+```
+
+with HTTP `429`, even when the password is correct. A successful sign-in clears the counter, and the counter starts again after the lock window ends.
+There is no `Retry-After` header; the login page shows the message from the answer. Counters live in server memory, so a server restart clears them.
 
 ## Profile (Melike)
 
@@ -62,7 +73,12 @@ After a change the page calls `notifyNotificationsChanged()` so the bell updates
 | Method and path | Status | Notes |
 | --- | --- | --- |
 | `GET /stations` | works (filters 501) | `{stations: [{id, name, address, city, latitude, longitude, description, amenities: [..], openingTime, closingTime, status, chargerCount, operationalCount, maxPowerKw, minPrice, connectorTypes: [..]}]}`. To add: `q`, `city`, `connector`, `minPower`, `available=1` query parameters. |
-| `GET /stations/:id` | works | `{station: {..., chargers: [{id, label, connectorType, powerKw, status, pricePerKwh}]}}`; inactive stations are `404` |
+| `GET /stations/:id` | works | `{station: {..., chargers: [{id, label, connectorType, powerKw, status, pricePerKwh, availableNow}]}}`; inactive stations are `404` |
+
+`availableNow` (boolean, on each charger of `GET /stations/:id`) is `true` only when, at the current station-local time, the station is open,
+the charger is `operational`, and no `confirmed` reservation and no operator block covers this moment. Outside opening hours every charger is `false`.
+It is a snapshot taken when the request is answered. The station details page shows it as an "Available now" / "Not available now" badge on each charger
+and as "N of M available now" in the station facts.
 
 ## Availability (Berfin)
 
