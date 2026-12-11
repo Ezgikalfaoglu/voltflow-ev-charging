@@ -3,6 +3,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestServer } from './helpers/testServer.js';
 import { createUpcomingReservationReminders } from '../services/accounts/reminders.js';
+import { DbService } from '../dbService.js';
 
 let t;
 before(async () => {
@@ -133,8 +134,8 @@ test('reminder job creates one reservation_reminder notification per upcoming re
   });
 
   const generated = await Promise.all([
-    await createUpcomingReservationReminders(t.db, now),
-    await createUpcomingReservationReminders(t.db, now),
+    createUpcomingReservationReminders(t.db, now),
+    createUpcomingReservationReminders(t.db, now),
   ]);
   assert.deepEqual([...generated].sort(), [0, 2]);
   const reminders = await t.db.all(
@@ -144,4 +145,50 @@ test('reminder job creates one reservation_reminder notification per upcoming re
   assert.deepEqual(reminders.map((reminder) => reminder.reservation_id), [reservationIds.soon, reservationIds.atBoundary].sort((a, b) => a - b));
   assert.ok(reminders.every((reminder) => reminder.user_id === customerId && reminder.type === 'reservation_reminder'));
   assert.ok(reminders.every((reminder) => reminder.title === 'Upcoming reservation' && reminder.message.includes('Charger')));
+});
+
+test('independent DbService instances create one reminder per reservation under real concurrency', async () => {
+  const now = '2030-07-01T08:00';
+  const customerId = (await t.db.get("SELECT id FROM users WHERE role = 'customer' ORDER BY id LIMIT 1")).id;
+  const chargerId = (await t.db.get('SELECT id FROM chargers ORDER BY id LIMIT 1')).id;
+  const reservationIds = await t.db.write(async (tx) => {
+    const first = await tx.run(
+      'INSERT INTO reservations (user_id, charger_id, start_time, end_time, status) VALUES (?, ?, ?, ?, ?)',
+      [customerId, chargerId, '2030-07-01T09:00', '2030-07-01T10:00', 'confirmed']
+    );
+    const second = await tx.run(
+      'INSERT INTO reservations (user_id, charger_id, start_time, end_time, status) VALUES (?, ?, ?, ?, ?)',
+      [customerId, chargerId, '2030-07-01T10:00', '2030-07-01T11:00', 'confirmed']
+    );
+    return [first.lastInsertRowid, second.lastInsertRowid];
+  });
+
+  const independentDb = new DbService(t.database);
+  try {
+    // Both writes start in the same turn on separate pools/connections; neither awaits the other.
+    const generated = await Promise.all([
+      createUpcomingReservationReminders(t.db, now),
+      createUpcomingReservationReminders(independentDb, now),
+    ]);
+    assert.deepEqual([...generated].sort(), [0, 2]);
+
+    const reminders = await t.db.all(
+      "SELECT reservation_id FROM notifications WHERE type = 'reservation_reminder' AND reservation_id IN (?, ?) ORDER BY reservation_id",
+      reservationIds
+    );
+    assert.deepEqual(reminders.map((row) => row.reservation_id), reservationIds);
+
+    const laterCalls = await Promise.all([
+      createUpcomingReservationReminders(t.db, now),
+      createUpcomingReservationReminders(independentDb, now),
+    ]);
+    assert.deepEqual(laterCalls, [0, 0]);
+    const { count } = await t.db.get(
+      "SELECT COUNT(*) AS count FROM notifications WHERE type = 'reservation_reminder' AND reservation_id IN (?, ?)",
+      reservationIds
+    );
+    assert.equal(count, 2);
+  } finally {
+    await independentDb.close();
+  }
 });

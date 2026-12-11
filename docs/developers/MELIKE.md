@@ -43,9 +43,9 @@ Effort: **39 points** (about one point is one focused hour including tests). The
 ### M3 Notification centre (6 points, assigned to Melike)
 
 * **Frontend:** `NotificationCenterPage.jsx`: "Mark as read" per item, "Mark all as read", delete with a small confirm, All and Unread tabs already exist. After every change call `notifyNotificationsChanged()` from `src/hooks/useUnreadCount.js` so the bell in the navbar updates immediately. Show a relative time and link a notification to its reservation when `reservationId` is set (use `paths.reservations`).
-* **Backend:** `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`, `DELETE /api/notifications/:id` in `notifications.js`. A user can only touch their own rows (answer 404, not 403, for someone else's id so ids cannot be probed). The optional reminder generator in `server/services/accounts/reminders.js` creates one `reservation_reminder` per confirmed reservation starting within 24 hours; it is idempotent. Automatic scheduling is deferred because the server entry point is PM-owned.
+* **Backend:** `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`, `DELETE /api/notifications/:id` in `notifications.js`. A user can only touch their own rows (answer 404, not 403, for someone else's id so ids cannot be probed). The optional reminder generator in `server/services/accounts/reminders.js` creates one `reservation_reminder` per confirmed reservation starting within 24 hours. Inside its write transaction it locks each eligible reservation row by primary key with `SELECT ... FOR UPDATE`, then performs a locking current-read check for an existing reminder before inserting. Independent backend processes therefore serialize on the same reservation without taking a broad reservation-table lock. This provides cross-instance idempotency without changing the schema or existing notification types. Automatic scheduling is deferred because the server entry point is PM-owned.
 * **Database operations:** `UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?`, `UPDATE ... WHERE user_id = ? AND is_read = 0`, `DELETE FROM notifications WHERE id = ? AND user_id = ?`. Notifications are in-app only. Do not write text that suggests an e-mail or push message was sent.
-* **Tests:** `notifications.test.js`: mark one, mark all, other user's notification gives 404, delete, and reminder generation without duplicates.
+* **Tests:** `notifications.test.js`: mark one, mark all, other user's notification gives 404, delete, and reminder generation without duplicates. Reminder concurrency is exercised both through one `DbService` and two independent instances sharing the isolated test database; repeated invocations and distinct reservations are checked.
 
 ### M4 Manage prices (6 points, assigned to Melike)
 
@@ -73,7 +73,7 @@ Effort: **39 points** (about one point is one focused hour including tests). The
 * **Frontend:** Keep the file header comments of your files up to date. Delete every `StarterNotice` you replace.
 * **Backend:** Keep `docs/developers/MELIKE.md` accurate if you change plans; tell the PM about contract changes before coding them.
 * **Database operations:** none
-* **Tests:** The Melike-owned `auth.test.js`, `users.test.js`, `notifications.test.js`, `stations.test.js` and `pricing.test.js` contain no remaining TODO tests. Negative cases cover current validation and authorization rules. Verified 11 December 2026: `npm test` reports 193 passed, 0 failed and 0 TODO across the repository.
+* **Tests:** The Melike-owned `auth.test.js`, `users.test.js`, `notifications.test.js`, `stations.test.js` and `pricing.test.js` contain no remaining TODO tests. Negative cases cover current validation and authorization rules. Verified 12 December 2026: `npm test` reports 196 passed, 0 failed and 0 TODO across the repository.
 
 ## 4. Files and folders you own
 
