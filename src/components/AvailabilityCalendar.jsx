@@ -4,6 +4,8 @@
 //   chargers   array from GET /api/availability: [{ id, label, connectorType, powerKw, status, slots: [{ start, end, state }] }]
 //   selected   { chargerId, start, end } | null   highlighted range
 //   onSelect   (slot, charger) => void             called when a free slot is activated
+//   highlightChargerId  id | null   the charger chosen on the station page ("Find slots"); its row is
+//                                   highlighted and the keyboard starts on it
 //   interactive  false renders a read-only view
 // Slot states: free | booked | blocked | past | unavailable. Only "free" slots can be clicked.
 import { useRef, useState } from 'react';
@@ -24,14 +26,16 @@ const ARROW_STEPS = {
 };
 const isFree = (slot) => slot.state === 'free';
 
-export default function AvailabilityCalendar({ chargers, selected = null, onSelect, interactive = true }) {
+export default function AvailabilityCalendar({ chargers, selected = null, onSelect, interactive = true, highlightChargerId = null }) {
   const grid = useRef(null);
   const [focused, setFocused] = useState(null);
   if (!chargers?.length) return null;
 
   const slotCount = chargers[0].slots.length;
   const firstStart = chargers[0].slots[0]?.start;
-  const firstFreeCharger = chargers.find((charger) => charger.slots.some(isFree));
+  // The keyboard starts on the highlighted charger when it has a free slot, otherwise on the first free one.
+  const highlightedCharger = chargers.find((charger) => charger.id === highlightChargerId && charger.slots.some(isFree));
+  const firstFreeCharger = highlightedCharger ?? chargers.find((charger) => charger.slots.some(isFree));
   const focusedCharger = chargers.find((charger) => charger.id === focused?.chargerId);
   const hasFocusedSlot = focusedCharger?.slots.some((slot) => slot.start === focused.start && isFree(slot));
   const tabStop = hasFocusedSlot ? focused : {
@@ -79,7 +83,7 @@ export default function AvailabilityCalendar({ chargers, selected = null, onSele
           </div>
         )}
         {chargers.map((charger, index) => (
-          <div key={charger.id} className="avail__row">
+          <div key={charger.id} className={`avail__row ${charger.id === highlightChargerId ? 'avail__row--highlighted' : ''}`}>
             <div className="avail__label">
               <div className="avail__who">
                 <Attendant pose={poseFor(charger, selected?.chargerId === charger.id)} look={index} delay={-index * 0.5} />
@@ -89,6 +93,7 @@ export default function AvailabilityCalendar({ chargers, selected = null, onSele
                 <span>
                   {charger.connectorType} · {charger.powerKw} kW
                 </span>
+                {charger.id === highlightChargerId && <span className="avail__chosen">Your chosen charger</span>}
               </div>
             </div>
             {charger.slots.map((slot, column) => {
