@@ -30,7 +30,6 @@ export default function Sidebar({ items, open, onClose }) {
             </div>
           ))}
         </nav>
-        <div className="sidebar__footer">Charging sessions in this app are simulated for demonstration.</div>
       </aside>
     </>
   );

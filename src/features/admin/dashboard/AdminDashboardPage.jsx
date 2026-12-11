@@ -70,7 +70,7 @@ export default function AdminDashboardPage() {
             <StatCard label="Active stations" value={s.stations} icon="pin" tone="navy" />
             <StatCard label="Chargers ready" value={`${s.operationalChargers} / ${s.chargers}`} icon="plug" />
             <StatCard label="Reservations today" value={s.reservationsToday} icon="calendar" />
-            <StatCard label="Charging now" value={s.activeSessions} icon="bolt" hint="Simulated sessions" />
+            <StatCard label="Charging now" value={s.activeSessions} icon="bolt" hint="Sessions in progress" />
             <StatCard label="Customers" value={s.customers} icon="user" />
             <StatCard label="Upcoming reservations" value={s.upcomingReservations} icon="clock" />
             <StatCard label="Energy delivered" value={formatKwh(s.energyKwh)} icon="battery" />
@@ -80,7 +80,7 @@ export default function AdminDashboardPage() {
           <div className="grid grid--2" style={{ marginBottom: 'var(--space-6)' }}>
             <section>
               <h2 style={{ marginBottom: 'var(--space-3)' }}>Charging now</h2>
-              <DataTable columns={CHARGING_COLUMNS} rows={data.chargingNow} caption="Sessions charging now" emptyMessage="No simulated session is charging right now." pageSize={5} />
+              <DataTable columns={CHARGING_COLUMNS} rows={data.chargingNow} caption="Sessions charging now" emptyMessage="No session is charging right now." pageSize={5} />
             </section>
             <section>
               <h2 style={{ marginBottom: 'var(--space-3)' }}>Chargers that need attention</h2>

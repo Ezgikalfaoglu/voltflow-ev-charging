@@ -79,7 +79,7 @@ export default function UsageStatisticsPage() {
         <>
           <div className="grid grid--3" style={{ margin: 'var(--space-5) 0 var(--space-6)' }}>
             <StatCard label="Reservations" value={totals.reservations} icon="calendar" tone="navy" />
-            <StatCard label="Energy delivered" value={formatKwh(totals.energyKwh)} icon="battery" hint="Completed simulated sessions" />
+            <StatCard label="Energy delivered" value={formatKwh(totals.energyKwh)} icon="battery" hint="Completed sessions" />
             <StatCard label="Revenue" value={formatMoney(totals.revenue)} icon="euro" />
           </div>
 

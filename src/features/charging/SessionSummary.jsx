@@ -13,10 +13,7 @@ export default function SessionSummary({ session, durationMinutes }) {
   else if (session.startedAt && session.endedAt) duration = durationBetween(session.startedAt, session.endedAt);
   return (
     <section className="card card__body stack" aria-label="Charging summary" style={{ marginBottom: 'var(--space-5)' }}>
-      <div className="row">
-        <h2>Charging finished</h2>
-        <span className="sim-chip">Simulation</span>
-      </div>
+      <h2>Charging finished</h2>
       <p className="muted">
         {session.stationName} · Charger {session.chargerLabel}
         {session.endedAt && ` · ended ${formatDateTime(session.endedAt)}`}
@@ -35,7 +32,6 @@ export default function SessionSummary({ session, durationMinutes }) {
           <strong>{duration}</strong>
         </div>
       </div>
-      <p className="charge__note">Simulated values for demonstration. No vehicle or charger hardware was connected.</p>
     </section>
   );
 }

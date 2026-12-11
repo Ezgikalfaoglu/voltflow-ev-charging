@@ -54,7 +54,7 @@ export default function CustomerDashboardPage() {
               <div>
                 <h2>Charging now</h2>
                 <p className="muted">
-                  {active.stationName} · Charger {active.chargerLabel} · {formatKwh(active.energyKwh)} so far <span className="sim-chip">Simulation</span>
+                  {active.stationName} · Charger {active.chargerLabel} · {formatKwh(active.energyKwh)} so far
                 </p>
               </div>
               <Button variant="accent" icon="bolt" to={paths.chargingSession(active.id)}>

@@ -108,7 +108,7 @@ export default function ChargingSessionPage() {
     setBusy(true);
     try {
       await api.post(`/sessions/${session.id}/start`);
-      toast.success('Charging started (simulation).');
+      toast.success('Charging started.');
       setFinished(null);
       reloadAll();
     } catch (err) {
@@ -201,7 +201,7 @@ export default function ChargingSessionPage() {
       <ConfirmDialog
         open={confirmStop}
         title="Stop charging?"
-        message="The simulated session ends now. You pay for the energy delivered so far."
+        message="The session ends now. You pay for the energy delivered so far."
         confirmLabel="Stop charging"
         cancelLabel="Keep charging"
         loading={busy}

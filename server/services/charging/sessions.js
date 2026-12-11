@@ -155,8 +155,8 @@ async function completeSession(tx, session, progress, now) {
   await createNotification(tx, {
     userId: session.userId,
     type: 'session_completed',
-    title: 'Charging completed (simulation)',
-    message: `Charging finished: ${progress.energyKwh.toFixed(1)} kWh, ${progress.cost.toFixed(2)} EUR (simulation).`,
+    title: 'Charging completed',
+    message: `Charging finished: ${progress.energyKwh.toFixed(1)} kWh, ${progress.cost.toFixed(2)} EUR.`,
     reservationId: session.reservationId,
   });
   return await getSession(tx, session.id);
