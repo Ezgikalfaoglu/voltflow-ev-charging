@@ -7,14 +7,14 @@ import { countUnread, deleteNotification, listNotifications, markAllNotification
 
 const router = Router();
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const unreadOnly = req.query.unread === '1' || req.query.unread === 'true';
-  res.json({ notifications: listNotifications(req.db, req.user.id, { unreadOnly }) });
+  res.json({ notifications: await listNotifications(req.db, req.user.id, { unreadOnly }) });
 });
 
 // Declared before "/:id" routes so "unread-count" is not read as an id.
-router.get('/unread-count', (req, res) => {
-  res.json({ count: countUnread(req.db, req.user.id) });
+router.get('/unread-count', async (req, res) => {
+  res.json({ count: await countUnread(req.db, req.user.id) });
 });
 
 router.patch('/read-all', async (req, res) => {

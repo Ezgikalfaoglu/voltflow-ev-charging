@@ -33,9 +33,9 @@ Source: CENG 475 Projects Fall (Project 4) and the project evaluation form. Stat
 
 | ID | Requirement | How it is met |
 | --- | --- | --- |
-| NFR-01 | Runs on macOS and Windows with only `npm install` and `npm run dev` | No native modules (sql.js is WebAssembly), scripts spawn processes without a shell, tested commands in the setup guides |
+| NFR-01 | Runs on macOS and Windows with MySQL, `npm install` and `npm run dev` | MySQL Server/Workbench or XAMPP on both systems, no native Node modules, scripts spawn processes without a shell, tested commands in the setup guides |
 | NFR-02 | One Node version | `engines` `>=22.12 <23`, `.nvmrc`, `engine-strict` |
-| NFR-03 | Safe persistent storage | Serialised writes, atomic rename, lock file, tests in `persistence.test.js` |
+| NFR-03 | Safe persistent storage | MySQL (InnoDB) with foreign keys, UNIQUE and CHECK constraints, a transaction per change, serialised writes, tests in `database.test.js` and `persistence.test.js` |
 | NFR-04 | Security | bcrypt, JWT, parameterised SQL, server-side validation, role middleware, no secrets in git |
 | NFR-05 | Accessibility and usability | Labels, focus, keyboard, responsive layout, empty/loading/error states |
 | NFR-06 | Honesty | `StarterNotice`, 501 responses, "Simulation" label, no fake e-mail or push claims |
@@ -57,7 +57,7 @@ Source: CENG 475 Projects Fall (Project 4) and the project evaluation form. Stat
 
 Plagiarism: the form warns that copying from friends or the Internet is evaluated. All team members must understand and be able to explain their branch. Disclose AI assistance according to the instructor's rules.
 
-> Scope note for the PM. The form says "HTML, CSS, ReactJS and vanilla JavaScript". This project adds a small Node and Express server with SQLite because the brief asks for a database, authentication and role authorization. Please confirm with the instructor or assistant that a Node back end is acceptable. If it is not, the fallback is to keep the same React front end and replace `src/lib/api.js` by a `localStorage` backed module with the same function names.
+> Back end and database. The form says "HTML, CSS, ReactJS and vanilla JavaScript" for the front end. The back end follows the course lectures (week 11-14, "Node.js, Express & MySQL"): an Express API with `cors`, `dotenv` and `nodemon`, and MySQL accessed through a `DbService` class in `server/dbService.js`, because the brief asks for a database, authentication and role authorization.
 
 ## Requirements traceability checklist
 
@@ -86,7 +86,7 @@ Demo step numbers refer to [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
 | 2 Working solution | `server/routes/reservations.js`, `server/routes/availability.js`, `server/routes/chargingSessions.js`, `src/features/reservations/` | slots, create reservation, charging | 5 to 9 |
 | 3 Sign up, sign in, security | `server/lib/auth.js`, `server/routes/auth.js`, `src/features/auth/`, `src/context/AuthContext.jsx` | login, register | 2, 3 |
 | 4 Warning mechanisms | `src/components/Toast.jsx`, `Modal.jsx`, `ConfirmDialog.jsx`, `Input.jsx` (inline errors) | create reservation, manage pages | 3, 7, 12 |
-| 5 Database and integrity | `server/db/schema.sql`, `server/db/database.js`, `server/queries/`, `server/tests/database.test.js`, `persistence.test.js` | manage stations, chargers, prices | 6, 12, 15 |
+| 5 Database and integrity | `server/db/schema.sql` (MySQL), `server/dbService.js`, `server/queries/`, `server/tests/database.test.js`, `persistence.test.js` | manage stations, chargers, prices | 6, 12, 15 |
 | 6 Roles and authorization | `server/routes/index.js`, `server/lib/auth.js`, `src/routes/RouteShell.jsx`, `src/pages/UnauthorizedPage.jsx` | unauthorized, all admin pages | 2, 11 |
 | 7 Components, props, state | `src/components/*.jsx` (22 files), `src/context/`, `src/hooks/` | all | all |
 | 8 Documentation and quality | `README.md`, `docs/`, file header comments, `ownership.json`, `server/tests/` | n/a | n/a |

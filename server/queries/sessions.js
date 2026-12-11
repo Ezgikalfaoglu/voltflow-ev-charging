@@ -18,28 +18,29 @@ const shape = (row) => {
   return session;
 };
 
-export const listSessionsForUser = (db, userId) =>
-  db.all(`${SESSION_SQL} WHERE r.user_id = ? ORDER BY r.start_time DESC`, [userId]).map(shape);
+export const listSessionsForUser = async (db, userId) =>
+  (await db.all(`${SESSION_SQL} WHERE r.user_id = ? ORDER BY r.start_time DESC`, [userId])).map(shape);
 
-export const getSession = (db, id) => shape(db.get(`${SESSION_SQL} WHERE cs.id = ?`, [id]));
+export const getSession = async (db, id) => shape(await db.get(`${SESSION_SQL} WHERE cs.id = ?`, [id]));
 
-export const getActiveSessionForUser = (db, userId) =>
-  shape(db.get(`${SESSION_SQL} WHERE r.user_id = ? AND cs.status = 'charging' ORDER BY cs.started_at DESC LIMIT 1`, [userId]));
+export const getActiveSessionForUser = async (db, userId) =>
+  shape(await db.get(`${SESSION_SQL} WHERE r.user_id = ? AND cs.status = 'charging' ORDER BY cs.started_at DESC LIMIT 1`, [userId]));
 
-export function listExpiredChargingSessions(db, cutoff, { userId = null, sessionId = null } = {}) {
-  return db.all(
+export async function listExpiredChargingSessions(db, cutoff, { userId = null, sessionId = null } = {}) {
+  const rows = await db.all(
     `${SESSION_SQL}
       WHERE cs.status = 'charging' AND r.end_time <= ?
         AND (? IS NULL OR r.user_id = ?)
         AND (? IS NULL OR cs.id = ?)`,
     [cutoff, userId, userId, sessionId, sessionId]
-  ).map(shape);
+  );
+  return rows.map(shape);
 }
 
-export const countSessionsByStatus = (db) => camelRows(db.all('SELECT status, COUNT(*) AS count FROM charging_sessions GROUP BY status'));
+export const countSessionsByStatus = async (db) => camelRows(await db.all('SELECT status, COUNT(*) AS count FROM charging_sessions GROUP BY status'));
 
-export function saveSessionStart(tx, id, { startedAt, pricePerKwh, updatedAt }) {
-  const { changes } = tx.run(
+export async function saveSessionStart(tx, id, { startedAt, pricePerKwh, updatedAt }) {
+  const { changes } = await tx.run(
     `UPDATE charging_sessions
         SET status = 'charging', started_at = ?, price_per_kwh = ?, updated_at = ?
       WHERE id = ? AND EXISTS (
@@ -51,8 +52,8 @@ export function saveSessionStart(tx, id, { startedAt, pricePerKwh, updatedAt }) 
   return changes === 1;
 }
 
-export function saveSessionProgress(tx, id, { status, endedAt, energyKwh, progressPct, cost, updatedAt }) {
-  tx.run(
+export async function saveSessionProgress(tx, id, { status, endedAt, energyKwh, progressPct, cost, updatedAt }) {
+  await tx.run(
     `UPDATE charging_sessions
         SET status = ?, ended_at = ?, energy_kwh = ?, progress_pct = ?, cost = ?, updated_at = ?
       WHERE id = ?`,
@@ -60,6 +61,6 @@ export function saveSessionProgress(tx, id, { status, endedAt, energyKwh, progre
   );
 }
 
-export function completeSessionReservation(tx, reservationId) {
-  tx.run("UPDATE reservations SET status = 'completed' WHERE id = ? AND status = 'confirmed'", [reservationId]);
+export async function completeSessionReservation(tx, reservationId) {
+  await tx.run("UPDATE reservations SET status = 'completed' WHERE id = ? AND status = 'confirmed'", [reservationId]);
 }

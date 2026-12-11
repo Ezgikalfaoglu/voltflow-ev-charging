@@ -67,13 +67,13 @@ test('slots in the past are returned with state "past"', async (context) => {
 test('admin availability blocks are returned with state "blocked"', async () => {
   const date = addDays(tomorrow, 2);
   const previousDate = addDays(date, -1);
-  const charger = t.db.get('SELECT id FROM chargers WHERE station_id = ? AND label = ?', [1, 'A1']);
+  const charger = await t.db.get('SELECT id FROM chargers WHERE station_id = ? AND label = ?', [1, 'A1']);
 
-  await t.db.write((tx) => {
-    tx.run('INSERT INTO availability_blocks (charger_id, start_time, end_time) VALUES (?, ?, ?)', [
+  await t.db.write(async (tx) => {
+    await tx.run('INSERT INTO availability_blocks (charger_id, start_time, end_time) VALUES (?, ?, ?)', [
       charger.id, `${previousDate}T22:45`, `${date}T06:30`,
     ]);
-    tx.run('INSERT INTO availability_blocks (charger_id, start_time, end_time) VALUES (?, ?, ?)', [
+    await tx.run('INSERT INTO availability_blocks (charger_id, start_time, end_time) VALUES (?, ?, ?)', [
       charger.id, `${date}T12:45`, `${date}T13:30`,
     ]);
   });
@@ -93,8 +93,8 @@ test('admin availability blocks are returned with state "blocked"', async () => 
 });
 
 test('the 30-minute grid marks slots crossing opening or closing time as unavailable', async (context) => {
-  const station = t.db.get('SELECT id, opening_time, closing_time FROM stations WHERE name = ?', ['VoltFlow Pilot Point']);
-  const setHours = (opening, closing) => t.db.write((tx) => tx.run(
+  const station = await t.db.get('SELECT id, opening_time, closing_time FROM stations WHERE name = ?', ['VoltFlow Pilot Point']);
+  const setHours = (opening, closing) => t.db.write(async (tx) => await tx.run(
     'UPDATE stations SET opening_time = ?, closing_time = ? WHERE id = ?', [opening, closing, station.id]
   ));
   await setHours('08:15', '09:45');
@@ -130,7 +130,7 @@ test('GET /api/availability/suggestions returns at least 3 free alternatives nea
 test('suggestions include other chargers at the same station when the requested charger is busy', async () => {
   // Block A1 for a whole day. Only A2 has the same connector (CCS2), so every suggestion must be A2.
   const date = addDays(tomorrow, 3);
-  await t.db.write((tx) => tx.run(
+  await t.db.write(async (tx) => await tx.run(
     'INSERT INTO availability_blocks (charger_id, start_time, end_time) VALUES (?, ?, ?)',
     [1, `${date}T00:00`, `${addDays(date, 1)}T00:00`]
   ));

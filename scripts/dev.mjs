@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const viteBin = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
+// nodemon restarts the API whenever a server file changes (as in the lectures).
+const nodemonBin = path.join(root, 'node_modules', 'nodemon', 'bin', 'nodemon.js');
 
 const children = [
-  { name: 'api ', proc: spawn(process.execPath, ['--watch', 'server/index.js'], { cwd: root, stdio: 'inherit' }) },
+  { name: 'api ', proc: spawn(process.execPath, [nodemonBin, '--quiet', '--watch', 'server', '--watch', 'shared', '--watch', '.env', 'server/index.js'], { cwd: root, stdio: 'inherit' }) },
   { name: 'web ', proc: spawn(process.execPath, [viteBin], { cwd: root, stdio: 'inherit' }) },
 ];
 
@@ -18,7 +20,7 @@ function stopAll(code = 0) {
   if (stopping) return;
   stopping = true;
   for (const { proc } of children) proc.kill();
-  // Give children a moment to release the database lock, then exit.
+  // Give children a moment to close their MySQL connections, then exit.
   setTimeout(() => process.exit(code), 300);
 }
 

@@ -1,17 +1,38 @@
-// Central server configuration. Every value has a safe default so the app runs without a .env file.
+// Central server configuration. OWNER: PM.
+// Values come from the .env file in the project folder (copy .env.example to .env and fill in
+// your MySQL password). dotenv loads it, as in the lecture slides.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
 
 export const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+dotenv.config({ path: path.join(rootDir, '.env'), quiet: true });
+
+const env = process.env;
+
+// MySQL connection. The names start with DB_ on purpose: macOS and Linux already define an
+// environment variable called USER (your login name), and dotenv does not overwrite it, so a
+// plain USER=root in .env would be ignored there.
+export const dbSettings = {
+  host: env.DB_HOST || 'localhost',
+  port: Number(env.DB_PORT) || 3306,
+  user: env.DB_USER || 'root',
+  password: env.DB_PASSWORD ?? '',
+  database: env.DB_NAME || 'voltflow',
+};
+
 export const config = {
-  port: Number(process.env.PORT) || 3001,
-  dbPath: path.resolve(rootDir, process.env.DB_PATH || 'data/voltflow.db'),
+  // 3001, not 5000: on macOS, port 5000 is taken by AirPlay Receiver.
+  port: Number(env.PORT) || 3001,
+  // Browser origin allowed by CORS (the Vite dev server). Same-origin requests need no CORS.
+  clientOrigin: env.CLIENT_ORIGIN || 'http://localhost:5173',
   // Optional. When empty, a random secret is created once and stored in data/.jwt-secret.
-  jwtSecret: process.env.JWT_SECRET || '',
+  jwtSecret: env.JWT_SECRET || '',
+  secretDir: path.join(rootDir, 'data'),
   tokenTtl: '8h',
   // 10 is a good production value; tests lower it to keep them fast.
-  bcryptRounds: Number(process.env.BCRYPT_ROUNDS) || 10,
+  bcryptRounds: Number(env.BCRYPT_ROUNDS) || 10,
   // Simulated charging: 1 real second equals this many simulated seconds.
-  simSpeed: Number(process.env.SIM_SPEED) || 60,
+  simSpeed: Number(env.SIM_SPEED) || 60,
 };

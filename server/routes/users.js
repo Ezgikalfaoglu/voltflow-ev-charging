@@ -9,7 +9,7 @@ import { CONNECTOR_TYPES, PASSWORD_MIN_LENGTH, ROLES } from '../../shared/consta
 
 const router = Router();
 
-router.get('/profile', (req, res) => {
+router.get('/profile', async (req, res) => {
   res.json({ user: req.user });
 });
 
@@ -77,7 +77,7 @@ router.put('/password', async (req, res) => {
   }
   assertValid(errors);
 
-  const user = findUserById(req.db, req.user.id);
+  const user = await findUserById(req.db, req.user.id);
   if (!user) throw notFound('User');
   if (!(await bcrypt.compare(currentPassword, user.password_hash))) {
     throw badRequest('Please fix the highlighted fields.', { currentPassword: 'Current password is incorrect.' });
@@ -95,7 +95,7 @@ router.delete('/profile', async (req, res) => {
     throw badRequest('Please confirm your password.', { password: 'Enter your password to delete your account.' });
   }
 
-  const user = findUserById(req.db, req.user.id);
+  const user = await findUserById(req.db, req.user.id);
   if (!user) throw notFound('User');
   if (!(await bcrypt.compare(password, user.password_hash))) {
     throw badRequest('Please confirm your password.', { password: 'Password is incorrect.' });

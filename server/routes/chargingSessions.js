@@ -30,25 +30,25 @@ function requireChargingCustomer(req, res, next) {
 
 router.get('/', async (req, res) => {
   await completeExpiredSessions(req.db, { userId: req.user.id });
-  res.json({ sessions: listSessionsForUser(req.db, req.user.id).map(sessionResponse) });
+  res.json({ sessions: (await listSessionsForUser(req.db, req.user.id)).map(sessionResponse) });
 });
 
 // Declared before "/:id" so "active" is not read as an id.
 router.get('/active', async (req, res) => {
   await completeExpiredSessions(req.db, { userId: req.user.id });
-  res.json({ session: sessionResponse(getActiveSessionForUser(req.db, req.user.id)) });
+  res.json({ session: sessionResponse(await getActiveSessionForUser(req.db, req.user.id)) });
 });
 
 router.get('/:id', async (req, res) => {
   const id = parseId(req.params.id);
-  let session = getSession(req.db, id);
+  let session = await getSession(req.db, id);
   if (!session) throw notFound('Charging session');
   if (session.userId !== req.user.id && req.user.role !== ROLES.ADMIN) {
     throw forbidden('You can only view your own charging sessions.');
   }
   if (session.status === 'charging') {
     await completeExpiredSessions(req.db, { sessionId: id });
-    session = getSession(req.db, id);
+    session = await getSession(req.db, id);
     if (!session) throw notFound('Charging session');
   }
   res.json({ session: sessionResponse(session) });

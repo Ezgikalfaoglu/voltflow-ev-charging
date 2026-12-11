@@ -13,15 +13,15 @@ const MAX_DAYS = 366;
 
 const router = Router();
 
-router.get('/summary', (req, res) => {
+router.get('/summary', async (req, res) => {
   res.json({
-    summary: getSummary(req.db),
-    reservationsPerDay: reservationsPerDay(req.db, 14),
-    chargingNow: chargingNow(req.db),
+    summary: await getSummary(req.db),
+    reservationsPerDay: await reservationsPerDay(req.db, 14),
+    chargingNow: await chargingNow(req.db),
   });
 });
 
-router.get('/usage', (req, res) => {
+router.get('/usage', async (req, res) => {
   const to = req.query.to || todayLocal();
   const from = req.query.from || addDays(to, -29);
   const errors = {};
@@ -32,7 +32,7 @@ router.get('/usage', (req, res) => {
   if (addDays(from, MAX_DAYS - 1) < to) {
     throw badRequest(`Choose at most ${MAX_DAYS} days.`, { to: `At most ${MAX_DAYS} days after the start date.` });
   }
-  res.json(usageReport(req.db, from, to));
+  res.json(await usageReport(req.db, from, to));
 });
 
 export default router;

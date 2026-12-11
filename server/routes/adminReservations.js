@@ -11,12 +11,12 @@ import { changeReservationStatus } from '../services/admin/reservations.js';
 
 const router = Router();
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const { status } = req.query;
   if (status && !RESERVATION_STATUSES.includes(status)) {
     throw badRequest('Unknown status filter.', { status: `Use one of: ${RESERVATION_STATUSES.join(', ')}.` });
   }
-  res.json({ reservations: listAllReservations(req.db, { status }) });
+  res.json({ reservations: await listAllReservations(req.db, { status }) });
 });
 
 router.patch('/:id/status', async (req, res) => {

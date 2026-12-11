@@ -7,9 +7,9 @@ import { createNotification } from '../lib/notifications.js';
 test('data written through the database layer is still there after a server restart', async () => {
   const t = await startTestServer();
   try {
-    await t.db.write((tx) => {
-      tx.run("UPDATE stations SET description = 'Changed before restart' WHERE id = 1");
-      createNotification(tx, { userId: 2, type: 'system', title: 'Persist me', message: 'Written before the restart.' });
+    await t.db.write(async (tx) => {
+      await tx.run("UPDATE stations SET description = 'Changed before restart' WHERE id = 1");
+      await createNotification(tx, { userId: 2, type: 'system', title: 'Persist me', message: 'Written before the restart.' });
     });
     const token = await t.loginCustomer();
     const unreadBefore = (await t.request('GET', '/api/notifications/unread-count', { token })).body.count;
@@ -31,9 +31,9 @@ test('data written through the database layer is still there after a server rest
 test('restarting does not re-seed or duplicate demo data', async () => {
   const t = await startTestServer();
   try {
-    const before = t.db.get('SELECT COUNT(*) AS n FROM users').n;
+    const before = (await t.db.get('SELECT COUNT(*) AS n FROM users')).n;
     await t.restart();
-    assert.equal(t.db.get('SELECT COUNT(*) AS n FROM users').n, before);
+    assert.equal((await t.db.get('SELECT COUNT(*) AS n FROM users')).n, before);
   } finally {
     await t.close();
   }
@@ -43,7 +43,7 @@ test('createNotification rejects unknown types', async () => {
   const t = await startTestServer();
   try {
     await assert.rejects(
-      t.db.write((tx) => createNotification(tx, { userId: 2, type: 'email_sent', title: 'x', message: 'y' })),
+      t.db.write(async (tx) => await createNotification(tx, { userId: 2, type: 'email_sent', title: 'x', message: 'y' })),
       /Unknown notification type/
     );
   } finally {

@@ -22,10 +22,10 @@ test('station listing returns active stations with charger summaries', async () 
 });
 
 test('inactive stations are hidden from customers', async () => {
-  await t.db.write((tx) => tx.run("UPDATE stations SET status = 'inactive' WHERE name = 'VoltFlow Pilot Point'"));
+  await t.db.write(async (tx) => await tx.run("UPDATE stations SET status = 'inactive' WHERE name = 'VoltFlow Pilot Point'"));
   const list = await t.request('GET', '/api/stations');
   assert.ok(!list.body.stations.some((s) => s.name === 'VoltFlow Pilot Point'));
-  const id = t.db.get("SELECT id FROM stations WHERE name = 'VoltFlow Pilot Point'").id;
+  const id = (await t.db.get("SELECT id FROM stations WHERE name = 'VoltFlow Pilot Point'")).id;
   assert.equal((await t.request('GET', `/api/stations/${id}`)).status, 404);
 });
 
@@ -38,10 +38,10 @@ test('station details include the chargers', async () => {
 });
 
 test('station details return an empty charger list for an active station without devices', async () => {
-  const stationId = await t.db.write((tx) => tx.run(
+  const stationId = await t.db.write(async (tx) => (await tx.run(
     `INSERT INTO stations (name, address, city, opening_time, closing_time, status)
      VALUES ('M7 Empty Charger Station', 'Test Road 1', 'Test City', '06:00', '22:00', 'active')`
-  ).lastInsertRowid);
+  )).lastInsertRowid);
   const { status, body } = await t.request('GET', `/api/stations/${stationId}`);
   assert.equal(status, 200);
   assert.deepEqual(body.station.chargers, []);
@@ -90,36 +90,36 @@ test('available filter means free at the current time, respecting reservations, 
   context.mock.timers.enable({ apis: ['Date'], now: new Date(2030, 5, 15, 12, 10, 0) });
   const today = todayLocal();
   const now = `${today}T12:10`;
-  const ids = await t.db.write((tx) => {
-    const addStation = (name, openingTime = '00:00', closingTime = '23:30') => tx.run(
+  const ids = await t.db.write(async (tx) => {
+    const addStation = async (name, openingTime = '00:00', closingTime = '23:30') => (await tx.run(
       `INSERT INTO stations (name, address, city, opening_time, closing_time, status)
        VALUES (?, ?, 'M5 Filter Town', ?, ?, 'active')`,
       [name, `${name} Street`, openingTime, closingTime]
-    ).lastInsertRowid;
-    const readyId = addStation('M5 Available Now');
-    const reservedId = addStation('M5 Reserved Now');
-    const blockedId = addStation('M5 Blocked Now');
-    const closedId = addStation('M5 Closed Now', '06:00', '12:00');
-    const opensLaterId = addStation('M5 Opens Later', '13:00', '23:30');
-    const offlineId = addStation('M5 Offline Now');
-    const addCharger = (stationId, status = 'operational') => tx.run(
+    )).lastInsertRowid;
+    const readyId = await addStation('M5 Available Now');
+    const reservedId = await addStation('M5 Reserved Now');
+    const blockedId = await addStation('M5 Blocked Now');
+    const closedId = await addStation('M5 Closed Now', '06:00', '12:00');
+    const opensLaterId = await addStation('M5 Opens Later', '13:00', '23:30');
+    const offlineId = await addStation('M5 Offline Now');
+    const addCharger = async (stationId, status = 'operational') => (await tx.run(
       'INSERT INTO chargers (station_id, label, connector_type, power_kw, status, price_per_kwh) VALUES (?, ?, ?, ?, ?, ?)',
       [stationId, 'A1', 'Type2', 50, status, 0.5]
-    ).lastInsertRowid;
-    addCharger(readyId);
-    const reservedCharger = addCharger(reservedId);
-    const blockedCharger = addCharger(blockedId);
-    addCharger(closedId);
-    addCharger(opensLaterId);
-    addCharger(offlineId, 'offline');
+    )).lastInsertRowid;
+    await addCharger(readyId);
+    const reservedCharger = await addCharger(reservedId);
+    const blockedCharger = await addCharger(blockedId);
+    await addCharger(closedId);
+    await addCharger(opensLaterId);
+    await addCharger(offlineId, 'offline');
 
-    const customerId = tx.get("SELECT id FROM users WHERE role = 'customer' ORDER BY id LIMIT 1").id;
-    const adminId = tx.get("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").id;
-    tx.run(
+    const customerId = (await tx.get("SELECT id FROM users WHERE role = 'customer' ORDER BY id LIMIT 1")).id;
+    const adminId = (await tx.get("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1")).id;
+    await tx.run(
       'INSERT INTO reservations (user_id, charger_id, start_time, end_time) VALUES (?, ?, ?, ?)',
       [customerId, reservedCharger, `${today}T12:00`, `${today}T12:30`]
     );
-    tx.run(
+    await tx.run(
       'INSERT INTO availability_blocks (charger_id, start_time, end_time, reason, created_by) VALUES (?, ?, ?, ?, ?)',
       [blockedCharger, `${today}T12:00`, `${today}T12:30`, 'M5 test block', adminId]
     );
@@ -164,7 +164,9 @@ test('available filter means free at the current time, respecting reservations, 
 
 test('sort options order stations by name, power, price and availability', async () => {
   const byName = await t.request('GET', '/api/stations?sort=name');
-  assert.deepEqual(byName.body.stations.map((station) => station.name), [...byName.body.stations.map((station) => station.name)].sort());
+  // MySQL sorts letters such as Ç and Ö next to C and O (alphabetical order), like Turkish does.
+  const names = byName.body.stations.map((station) => station.name);
+  assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'tr')));
 
   const byPower = await t.request('GET', '/api/stations?sort=power');
   assert.ok(byPower.body.stations[0].maxPowerKw >= byPower.body.stations.at(-1).maxPowerKw);

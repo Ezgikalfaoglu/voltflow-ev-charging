@@ -6,7 +6,7 @@
 npm test          # all suites, about 10 seconds
 ```
 
-Node's built-in runner (`node --test`). API tests start the real Express app on a random port with a temporary database file, so nothing touches `data/voltflow.db`. There are no test dependencies to install.
+Node's built-in runner (`node --test`). API tests start the real Express app on a random port with their own temporary MySQL database (`voltflow_test_...`, deleted at the end), so nothing touches your `voltflow` database. They need a running MySQL server with the settings from `.env`; GitHub CI starts a MySQL 8 service for them. There are no test dependencies to install.
 
 Test files are grouped by owner. A `test.todo(...)` line is a placeholder that shows as "todo" in the output: it is the exact list of behaviours that the owner must turn into a real test while building the feature. The count of todos must go to zero before the final submission.
 

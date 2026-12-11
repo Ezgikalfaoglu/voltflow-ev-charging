@@ -30,20 +30,22 @@ export function loadJwtSecret(configuredSecret, dataDir) {
 
 export const signToken = (user, secret, expiresIn) => jwt.sign({ sub: String(user.id), role: user.role }, secret, { expiresIn });
 
-export function authenticate(req, res, next) {
+export async function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
   const [scheme, token] = header.split(' ');
   if (scheme !== 'Bearer' || !token) return next();
+  let payload;
   try {
-    const payload = jwt.verify(token, req.app.locals.jwtSecret);
-    const user = findUserById(req.db, Number(payload.sub));
-    if (user) req.user = toPublicUser(user);
-    return next();
+    payload = jwt.verify(token, req.app.locals.jwtSecret);
   } catch {
     // Public routes keep working with a stale token; protected routes answer 401 (see below).
     req.tokenInvalid = true;
     return next();
   }
+  // A database error here is a real server error (500), not an invalid token.
+  const user = await findUserById(req.db, Number(payload.sub));
+  if (user) req.user = toPublicUser(user);
+  return next();
 }
 
 const notSignedIn = (req) =>

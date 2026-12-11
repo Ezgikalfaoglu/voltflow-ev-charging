@@ -152,21 +152,30 @@ You may create, edit and delete files in these places. Adding **new** files insi
 
 ### Patterns to copy (all already used on `main`)
 
-**API route** (see `server/routes/stations.js`): `router.get('/', (req, res) => { res.json({...}) })`. Use `req.db`, `req.user` (set by `requireAuth`). Throw `badRequest`, `forbidden`, `notFound`, `conflict` from `server/lib/errors.js`; never write error JSON by hand. Collect field problems in an `errors` object and call `assertValid(errors)`.
+**API route** (see `server/routes/stations.js`): `router.get('/', async (req, res) => { res.json({...}) })`. Use `req.db`, `req.user` (set by `requireAuth`). Throw `badRequest`, `forbidden`, `notFound`, `conflict` from `server/lib/errors.js`; never write error JSON by hand. Collect field problems in an `errors` object and call `assertValid(errors)`.
 
-**Write to the database** (always inside `db.write`, it makes the change atomic and saves the file):
+**Read from MySQL** (every call returns a Promise, so `await` it and make the handler `async`):
 
 ```js
-const created = await req.db.write((tx) => {
-  const { lastInsertRowid } = tx.run('INSERT INTO stations (name, address, city) VALUES (?, ?, ?)', [name, address, city]);
-  createNotification(tx, { userId, type: 'system', title: '...', message: '...' }); // optional, same transaction
+router.get('/', async (req, res) => {
+  const rows = await req.db.all('SELECT * FROM stations WHERE city = ?', [city]);
+  res.json({ stations: camelRows(rows) });
+});
+```
+
+**Write to MySQL** (always inside `db.write`: it is one transaction, and it is rolled back if anything throws):
+
+```js
+const created = await req.db.write(async (tx) => {
+  const { lastInsertRowid } = await tx.run('INSERT INTO stations (name, address, city) VALUES (?, ?, ?)', [name, address, city]);
+  await createNotification(tx, { userId, type: 'system', title: '...', message: '...' }); // optional, same transaction
   return lastInsertRowid;
 });
 ```
 
 **Page** (see `src/features/stations/StationDirectoryPage.jsx`): `const { data, error, loading, reload } = useAsync(() => api.get('/stations'), [])`, then render `LoadingState`, `ErrorState`, `EmptyState` or the data. Write calls: `await api.post('/reservations', body)` inside try/catch, `toast.success(...)` or show `err.details` next to the fields (`err` is an `ApiError` with `status`, `code`, `message`, `details`).
 
-**Tests** (see `server/tests/stations.test.js`): `let t; before(async () => { t = await startTestServer(); }); after(() => t.close());`, then `const token = await t.loginCustomer();` and `const { status, body } = await t.request('GET', '/api/reservations', { token });`. POST bodies go in `{ token, body: {...} }`. `t.db` reads and writes the test database directly, `t.restart()` simulates a server restart. Each test file starts its own server with a temporary database, so tests never touch `data/voltflow.db`.
+**Tests** (see `server/tests/stations.test.js`): `let t; before(async () => { t = await startTestServer(); }); after(() => t.close());`, then `const token = await t.loginCustomer();` and `const { status, body } = await t.request('GET', '/api/reservations', { token });`. POST bodies go in `{ token, body: {...} }`. `await t.db.get(...)` reads the test database directly, `t.restart()` simulates a server restart. Each test file starts its own server with its own temporary MySQL database (deleted at the end), so tests never touch your `voltflow` database.
 
 ## 8. Required API endpoints
 
@@ -199,7 +208,7 @@ Schema: `docs/DATABASE.md`. You do **not** change the schema; ask the PM.
 | charging_sessions | no (Berfin) | E4 (cancel the row) | no | E6, E7 read |
 | notifications | E4 (via `createNotification`) | no | no | dashboard (E7) |
 
-All writes go through `db.write((tx) => ...)`, all values through `?` parameters.
+All database calls are awaited, all writes go through `db.write(async (tx) => ...)`, all values through `?` parameters. See [DATABASE.md](../DATABASE.md).
 
 ## 10. Step by step development checklist
 

@@ -1,33 +1,22 @@
-// Deletes the local database and recreates it with the seed data.
-// Use this after pulling a schema change or when demo dates have gone stale.
-import fs from 'node:fs';
-import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+// Deletes the MySQL database (DB_NAME in .env) and creates it again with fresh demo data.
+// Use this after pulling a schema change or when the demo dates have gone stale.
+// Stop the server first (Ctrl+C), so it does not keep using the old tables.
+import { dbSettings } from '../server/config.js';
+import { DbService } from '../server/dbService.js';
+import { ensureDatabase } from '../server/db/init.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dbPath = path.resolve(root, process.env.DB_PATH || 'data/voltflow.db');
-const lockPath = `${dbPath}.lock`;
-
-function isAlive(pid) {
+try {
+  await DbService.dropDatabase(dbSettings);
+  console.log(`Old MySQL database "${dbSettings.database}" removed. Creating a fresh one...`);
+  await DbService.createDatabaseIfMissing(dbSettings);
+  const db = new DbService(dbSettings);
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM';
+    await ensureDatabase(db);
+  } finally {
+    await db.close();
   }
+  console.log(`MySQL database "${dbSettings.database}" created with demo data.`);
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
 }
-
-if (fs.existsSync(lockPath)) {
-  const pid = Number(fs.readFileSync(lockPath, 'utf8'));
-  if (pid && isAlive(pid)) {
-    console.error(`The server (process ${pid}) is still running. Stop it first (Ctrl+C), then run this again.`);
-    process.exit(1);
-  }
-  fs.rmSync(lockPath, { force: true });
-}
-
-fs.rmSync(dbPath, { force: true });
-fs.rmSync(`${dbPath}.tmp`, { force: true });
-console.log('Old database removed. Creating a fresh one...');
-execFileSync(process.execPath, [path.join(root, 'server', 'db', 'init.js')], { stdio: 'inherit', cwd: root });

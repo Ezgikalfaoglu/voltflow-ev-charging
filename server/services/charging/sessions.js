@@ -26,8 +26,8 @@ const VEHICLE_POWER_LIMIT_KW = 100;
 // ---- Helpers ------------------------------------------------------------------------------------
 
 /** Find the session. 404 when it does not exist, 403 when it belongs to somebody else. */
-function requireOwnedSession(db, id, userId) {
-  const session = getSession(db, id);
+async function requireOwnedSession(db, id, userId) {
+  const session = await getSession(db, id);
   if (!session) throw notFound('Charging session');
   if (session.userId !== userId) throw forbidden('You can only manage your own charging sessions.');
   return session;
@@ -47,8 +47,8 @@ function exactLocalTime(date) {
 // ---- 1. Start -----------------------------------------------------------------------------------
 
 export function startChargingSession(db, id, userId) {
-  return db.write((tx) => {
-    const session = requireOwnedSession(tx, id, userId);
+  return db.write(async (tx) => {
+    const session = await requireOwnedSession(tx, id, userId);
     const now = new Date();
     const nowText = toLocalIso(now);
 
@@ -57,14 +57,14 @@ export function startChargingSession(db, id, userId) {
     if (!insideReservation) throw conflict('Charging can only start during the reservation window.');
 
     // Price snapshot: the session keeps today's price, also when the admin changes it later.
-    const charger = getCharger(tx, session.chargerId);
-    const started = saveSessionStart(tx, id, {
+    const charger = await getCharger(tx, session.chargerId);
+    const started = await saveSessionStart(tx, id, {
       startedAt: exactLocalTime(now),
       pricePerKwh: charger.pricePerKwh,
       updatedAt: now.toISOString(),
     });
     if (!started) throw conflict('Only a confirmed reservation can start charging.');
-    return getSession(tx, id);
+    return await getSession(tx, id);
   });
 }
 
@@ -123,22 +123,22 @@ function savedProgress(session) {
   return progressResponse(session, simulatedMinutes, finishedAt);
 }
 
-export function getChargingProgress(db, id, userId) {
+export async function getChargingProgress(db, id, userId) {
   // Nothing to calculate (and nothing to save) when the session is not charging.
-  const session = requireOwnedSession(db, id, userId);
+  const session = await requireOwnedSession(db, id, userId);
   if (session.status !== 'charging') return savedProgress(session);
 
-  return db.write((tx) => {
+  return db.write(async (tx) => {
     // Read again inside the transaction: another request may have completed it a moment ago.
-    const current = requireOwnedSession(tx, id, userId);
+    const current = await requireOwnedSession(tx, id, userId);
     if (current.status !== 'charging') return savedProgress(current);
 
     const now = new Date();
     const progress = calculateProgress(current, now);
-    if (progress.complete) return savedProgress(completeSession(tx, current, progress, now));
+    if (progress.complete) return savedProgress(await completeSession(tx, current, progress, now));
 
     // Still charging: save the numbers, so they survive a server restart.
-    saveSessionProgress(tx, id, { ...progress, status: 'charging', endedAt: null, updatedAt: now.toISOString() });
+    await saveSessionProgress(tx, id, { ...progress, status: 'charging', endedAt: null, updatedAt: now.toISOString() });
     return progressResponse({ ...current, ...progress }, progress.durationMinutes, progress.estimatedCompletion);
   });
 }
@@ -149,25 +149,25 @@ export function getChargingProgress(db, id, userId) {
  * Finish a session: save the final numbers, complete the reservation and notify the customer.
  * Always called inside db.write, so the three changes succeed or fail together.
  */
-function completeSession(tx, session, progress, now) {
-  saveSessionProgress(tx, session.id, { ...progress, status: 'completed', updatedAt: now.toISOString() });
-  completeSessionReservation(tx, session.reservationId);
-  createNotification(tx, {
+async function completeSession(tx, session, progress, now) {
+  await saveSessionProgress(tx, session.id, { ...progress, status: 'completed', updatedAt: now.toISOString() });
+  await completeSessionReservation(tx, session.reservationId);
+  await createNotification(tx, {
     userId: session.userId,
     type: 'session_completed',
     title: 'Charging completed (simulation)',
     message: `Charging finished: ${progress.energyKwh.toFixed(1)} kWh, ${progress.cost.toFixed(2)} EUR (simulation).`,
     reservationId: session.reservationId,
   });
-  return getSession(tx, session.id);
+  return await getSession(tx, session.id);
 }
 
 export function stopChargingSession(db, id, userId) {
-  return db.write((tx) => {
-    const session = requireOwnedSession(tx, id, userId);
+  return db.write(async (tx) => {
+    const session = await requireOwnedSession(tx, id, userId);
     if (session.status !== 'charging') throw conflict('Only an active charging session can be stopped.');
     const now = new Date();
-    return completeSession(tx, session, calculateProgress(session, now), now);
+    return await completeSession(tx, session, calculateProgress(session, now), now);
   });
 }
 
@@ -178,17 +178,17 @@ export function stopChargingSession(db, id, userId) {
  * the page open). `filters` limits the work to one customer ({ userId }) or one session
  * ({ sessionId }); without filters every session is checked.
  */
-export function completeExpiredSessions(db, filters) {
+export async function completeExpiredSessions(db, filters) {
   const now = new Date();
   const nowText = toLocalIso(now);
-  const nothingToDo = listExpiredChargingSessions(db, nowText, filters).length === 0;
+  const nothingToDo = (await listExpiredChargingSessions(db, nowText, filters)).length === 0;
   if (nothingToDo) return;
 
-  return db.write((tx) => {
+  return db.write(async (tx) => {
     // Read the list again inside the transaction: a stop or progress request may have completed
     // one of them in the meantime, and it must not get a second notification.
-    for (const session of listExpiredChargingSessions(tx, nowText, filters)) {
-      completeSession(tx, session, calculateProgress(session, now), now);
+    for (const session of await listExpiredChargingSessions(tx, nowText, filters)) {
+      await completeSession(tx, session, calculateProgress(session, now), now);
     }
   });
 }
