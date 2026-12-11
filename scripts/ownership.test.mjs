@@ -7,6 +7,7 @@ const config = JSON.parse(readFileSync(new URL('../ownership.json', import.meta.
 
 test('branches map to owners', () => {
   assert.equal(ownerOfBranch(config, 'dev/melike-sahin'), 'melike');
+  assert.equal(ownerOfBranch(config, 'dev/melike-sahin-mysql'), 'melike');
   assert.equal(ownerOfBranch(config, 'dev/berfin-ozcelik'), 'berfin');
   assert.equal(ownerOfBranch(config, 'dev/turkan-eda-ulucay'), 'eda');
   assert.equal(ownerOfBranch(config, 'main'), 'pm');
