@@ -11,7 +11,14 @@ export const paths = {
   dashboard: '/app/dashboard',
   stations: '/app/stations',
   station: (id) => `/app/stations/${id}`,
-  availability: (stationId) => (stationId ? `/app/availability?station=${stationId}` : '/app/availability'),
+  // availability(3) opens station 3. availability(3, 7) also highlights charger 7 in the grid
+  // (the "Find slots" button on station details; SlotAvailabilityPage reads ?charger=).
+  availability: (stationId, chargerId) => {
+    if (!stationId) return '/app/availability';
+    const query = new URLSearchParams({ station: String(stationId) });
+    if (chargerId) query.set('charger', String(chargerId));
+    return `/app/availability?${query}`;
+  },
   newReservation: (query = '') => `/app/reservations/new${query}`,
   reservations: '/app/reservations',
   charging: '/app/charging',

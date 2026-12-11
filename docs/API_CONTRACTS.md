@@ -1,7 +1,7 @@
 # API contracts
 
 Base URL: `/api`. JSON in, JSON out. Authenticated calls send `Authorization: Bearer <token>`.
-Status column: **works** = implemented on `main`; **501** = answers `501 NOT_IMPLEMENTED`, the contract below is what the owner must implement. The contract is stable: the front end already calls these shapes, so do not rename fields without a PM approved change.
+Status column: **works** = implemented on `main`. Since 11 December 2026 every endpoint below works; none answers `501 NOT_IMPLEMENTED` any more (checked against a running server). The contract is stable: the front end already calls these shapes, so do not rename fields without a PM approved change.
 
 ## Conventions
 
@@ -23,7 +23,6 @@ Status column: **works** = implemented on `main`; **501** = answers `501 NOT_IMP
 | 404 | `NOT_FOUND` | Unknown id or route |
 | 409 | `CONFLICT`, `SLOT_UNAVAILABLE`, `EMAIL_TAKEN`, `HAS_RESERVATIONS` | State conflict |
 | 429 | `LOGIN_RATE_LIMITED` | Too many failed sign-in attempts; wait for the lock window (see Auth) |
-| 501 | `NOT_IMPLEMENTED` | Feature still on a developer branch |
 
 Access: **Public** needs no token, **User** any signed-in account, **Customer**, **Admin** role specific. Admin routes are protected for the whole `/api/admin` prefix.
 
@@ -33,7 +32,7 @@ Access: **Public** needs no token, **User** any signed-in account, **Customer**,
 | --- | --- | --- | --- | --- |
 | `POST /auth/login` | Public | works | `{email, password}` | `200 {token, user}`; `401 INVALID_CREDENTIALS`; `429 LOGIN_RATE_LIMITED` after repeated failures (see below) |
 | `GET /auth/me` | User | works | | `{user}` |
-| `POST /auth/register` | Public | 501 | `{name, email, password, phone?, vehicleModel?, vehicleConnector?, batteryKwh?}` | `201 {token, user}`; `409 EMAIL_TAKEN`; `400` password < 8 chars, no letter or digit, invalid e-mail. Role is always `customer`; the client can never choose it. |
+| `POST /auth/register` | Public | works | `{name, email, password, phone?, vehicleModel?, vehicleConnector?, batteryKwh?}` | `201 {token, user}`; `409 EMAIL_TAKEN`; `400` name not 2 to 80 characters, password < 8 chars or without a letter and a digit, invalid e-mail. Role is always `customer`; the client can never choose it. |
 
 `user`: `{id, name, email, role, phone, vehicleModel, vehicleConnector, batteryKwh, createdAt}` (never the hash).
 
@@ -52,19 +51,19 @@ There is no `Retry-After` header; the login page shows the message from the answ
 | Method and path | Access | Status | Notes |
 | --- | --- | --- | --- |
 | `GET /users/profile` | User | works | `{user}` |
-| `PUT /users/profile` | User | 501 | Body: any of `name, phone, vehicleModel, vehicleConnector, batteryKwh`. E-mail and role cannot be changed here. Returns `{user}`. |
-| `PUT /users/password` | User | 501 | `{currentPassword, newPassword}`; `400` when current is wrong |
-| `DELETE /users/profile` | Customer | 501 | `{password}`; removes the account and its data. Admins cannot delete themselves. |
+| `PUT /users/profile` | User | works | Body: any of `name, phone, vehicleModel, vehicleConnector, batteryKwh`. E-mail and role cannot be changed here. Returns `{user}`. |
+| `PUT /users/password` | User | works | `{currentPassword, newPassword}` returns `{ok: true}`; `400 VALIDATION_ERROR` with `details.currentPassword` when the current password is wrong, `details.newPassword` when the new one breaks the password rules or equals the current one |
+| `DELETE /users/profile` | Customer | works | Body `{password}` (sent with `api.delete(path, body)`); `204` and the account and its data are removed; `400` with `details.password` when it is missing or wrong; `403` for admin accounts |
 
 ## Notifications (Melike)
 
 | Method and path | Status | Notes |
 | --- | --- | --- |
-| `GET /notifications?unread=1` | works | `{notifications: [{id, type, title, message, isRead, reservationId, createdAt}]}` newest first |
+| `GET /notifications?unread=1` | works | `{notifications: [{id, userId, type, title, message, isRead, reservationId, createdAt}]}` newest first; `unread=1` (or `true`) returns only unread ones |
 | `GET /notifications/unread-count` | works | `{count}` |
-| `PATCH /notifications/:id/read` | 501 | `{notification}`; only own notifications (`404` otherwise) |
-| `PATCH /notifications/read-all` | 501 | `{updated: n}` |
-| `DELETE /notifications/:id` | 501 | `204` |
+| `PATCH /notifications/:id/read` | works | `{notification}`; only own notifications (`404` otherwise) |
+| `PATCH /notifications/read-all` | works | `{updated: n}` |
+| `DELETE /notifications/:id` | works | `204`; only own notifications (`404` otherwise) |
 
 After a change the page calls `notifyNotificationsChanged()` so the bell updates.
 
@@ -72,7 +71,7 @@ After a change the page calls `notifyNotificationsChanged()` so the bell updates
 
 | Method and path | Status | Notes |
 | --- | --- | --- |
-| `GET /stations` | works (filters 501) | `{stations: [{id, name, address, city, latitude, longitude, description, amenities: [..], openingTime, closingTime, status, chargerCount, operationalCount, maxPowerKw, minPrice, connectorTypes: [..]}]}`. To add: `q`, `city`, `connector`, `minPower`, `available=1` query parameters. |
+| `GET /stations` | works | `{stations: [{id, name, address, city, latitude, longitude, description, amenities: [..], openingTime, closingTime, status, createdAt, chargerCount, operationalCount, maxPowerKw, minPrice, connectorTypes: [..], availableNowCount}]}`. Optional query parameters: `q` (name or address), `city`, `connector` (a known connector type), `minPower` (kW, >= 0), `available=1` (only stations with a charger free now; `availability` is accepted as the same parameter), `sort` = `name`, `power`, `price` or `availability`. Invalid values answer `400` with the field in `details`. |
 | `GET /stations/:id` | works | `{station: {..., chargers: [{id, label, connectorType, powerKw, status, pricePerKwh, availableNow}]}}`; inactive stations are `404` |
 
 `availableNow` (boolean, on each charger of `GET /stations/:id`) is `true` only when, at the current station-local time, the station is open,
@@ -84,57 +83,57 @@ and as "N of M available now" in the station facts.
 
 | Method and path | Status | Notes |
 | --- | --- | --- |
-| `GET /availability?stationId=1&date=2026-10-27` | works (booked only) | `{stationId, date, slotMinutes: 30, openingTime, closingTime, chargers: [{id, label, connectorType, powerKw, status, pricePerKwh, slots: [{start, end, state}]}]}`; `state` is `free`, `booked`, `blocked`, `past`, `unavailable`. Berfin adds `blocked` and `past`. |
-| `GET /availability/suggestions?chargerId=&start=&end=` | 501 | `{suggestions: [{chargerId, chargerLabel, start, end}]}`, **at least 3** free windows of the same length, nearest to the requested time first, same station, may use other chargers with a compatible connector |
+| `GET /availability?stationId=1&date=2026-10-27` | works | `{stationId, date, slotMinutes: 30, openingTime, closingTime, chargers: [{id, label, connectorType, powerKw, status, pricePerKwh, slots: [{start, end, state}]}]}`; `state` is `free`, `booked`, `blocked`, `past`, `unavailable`. |
+| `GET /availability/suggestions?chargerId=&start=&end=` | works | `{suggestions: [{chargerId, chargerLabel, start, end}]}`, **at least 3** free windows of the same length, nearest to the requested time first, same station, may use other chargers with a compatible connector |
 
 ## Reservations (Berfin)
 
-`reservation`: `{id, userId, userName, chargerId, chargerLabel, connectorType, powerKw, pricePerKwh, stationId, stationName, stationCity, startTime, endTime, status, createdAt, cancelledAt, sessionId, sessionStatus}`
+`reservation`: `{id, userId, userName, userEmail, chargerId, chargerLabel, connectorType, powerKw, pricePerKwh, stationId, stationName, stationCity, startTime, endTime, status, createdAt, cancelledAt, sessionId, sessionStatus}`
 
 | Method and path | Access | Status | Notes |
 | --- | --- | --- | --- |
-| `GET /reservations` | User | works | Own reservations; `?status=` filter to add |
+| `GET /reservations` | User | works | Own reservations; optional `?status=confirmed`, `cancelled` or `completed` (`400` for any other value) |
 | `GET /reservations/:id` | User | works | `403` for someone else's (admins may read any) |
-| `POST /reservations` | Customer | 501 | `{chargerId, startTime, endTime}` returns `201 {reservation}` and creates a `reservation_confirmed` notification and a `scheduled` session. Rules, checked in this order: valid format `400`; start in the future `400`; length 30 to 240 minutes on the 30 minute grid `400`; station active, charger operational, inside opening hours `400`/`409`; no block `409`; no overlap with a confirmed reservation `409 SLOT_UNAVAILABLE` with `details.alternatives` (>= 3 items, same shape as suggestions). The overlap check and insert run inside one `db.write`. |
-| `PATCH /reservations/:id/cancel` | Customer | 501 | Own, `confirmed` and not started only; returns `{reservation}` and a `reservation_cancelled` notification; `409` otherwise |
+| `POST /reservations` | Customer | works | `{chargerId, startTime, endTime}` returns `201 {reservation}` and creates a `reservation_confirmed` notification and a `scheduled` session. Rules, checked in this order: valid format `400`; start in the future `400`; length 30 to 240 minutes on the 30 minute grid `400`; station active, charger operational, inside opening hours `400`/`409`; no block `409`; no overlap with a confirmed reservation `409 SLOT_UNAVAILABLE` with `details.alternatives` (>= 3 items, same shape as suggestions). The overlap check and insert run inside one `db.write`. |
+| `PATCH /reservations/:id/cancel` | Customer | works | Own, `confirmed` and not started only; returns `{reservation}` and a `reservation_cancelled` notification; `409` otherwise |
 
 ## Charging sessions (Berfin)
 
-`session`: `{id, reservationId, status, startSoc, targetSoc, startedAt, endedAt, energyKwh, pricePerKwh, cost, progressPct, isSimulated, chargerId, chargerLabel, connectorType, powerKw, stationId, stationName, batteryKwh, reservationStart, reservationEnd}`
+`session`: `{id, reservationId, userId, status, startSoc, targetSoc, startedAt, endedAt, energyKwh, pricePerKwh, cost, progressPct, isSimulated, createdAt, updatedAt, chargerId, chargerLabel, connectorType, powerKw, stationId, stationName, batteryKwh, reservationStart, reservationEnd}`
 
 | Method and path | Access | Status | Notes |
 | --- | --- | --- | --- |
 | `GET /sessions` | User | works | Own sessions, newest first |
 | `GET /sessions/active` | User | works | `{session}` or `{session: null}` |
 | `GET /sessions/:id` | User | works | Owner or admin |
-| `POST /sessions/:id/start` | Customer | 501 | Only inside the reservation window, once; status becomes `charging`; snapshots the price |
-| `POST /sessions/:id/stop` | Customer | 501 | Ends early, stores energy and cost, status `completed`, creates `session_completed` notification |
-| `GET /sessions/:id/progress` | User | 501 | `{status, progressPct, energyKwh, cost, durationMinutes, estimatedCompletion}` computed from elapsed real time times `SIM_SPEED`, taper above 80 percent; completes the session when it reaches the target |
+| `POST /sessions/:id/start` | Customer | works | Only inside the reservation window, once; status becomes `charging`; snapshots the price |
+| `POST /sessions/:id/stop` | Customer | works | Ends early, stores energy and cost, status `completed`, creates `session_completed` notification |
+| `GET /sessions/:id/progress` | User | works | `{status, progressPct, energyKwh, cost, durationMinutes, estimatedCompletion, isSimulated}` computed from elapsed real time times `SIM_SPEED`, taper above 80 percent; completes the session when it reaches the target |
 
 ## Admin: stations (Eda) and prices (Melike)
 
 | Method and path | Status | Notes |
 | --- | --- | --- |
-| `GET /admin/stations` | works | all stations including inactive |
-| `POST /admin/stations` | 501 | `{name, address, city, latitude?, longitude?, description?, amenities: [], openingTime, closingTime, status}` `201 {station}`; name unique `409` |
-| `PUT /admin/stations/:id` | 501 | same body, `{station}` |
-| `DELETE /admin/stations/:id` | 501 | `409 HAS_RESERVATIONS` while any reservation references its chargers |
+| `GET /admin/stations` | works | `{stations: [...]}`, all stations including inactive |
+| `POST /admin/stations` | works | `{name, address, city, latitude?, longitude?, description?, amenities: [], openingTime, closingTime, status}` `201 {station}`; name unique `409` |
+| `PUT /admin/stations/:id` | works | same body, `{station}` |
+| `DELETE /admin/stations/:id` | works | `204`; `409 HAS_RESERVATIONS` while any reservation references its chargers |
 | `GET /admin/pricing` | works | `{chargers: [{id, stationId, stationName, stationCity, label, connectorType, powerKw, status, pricePerKwh}]}` |
-| `PUT /admin/pricing/:chargerId` | 501 | `{pricePerKwh}` number > 0 and <= 5, max 2 decimals; existing reservations keep the price they were shown (the session snapshots at start) |
-| `PUT /admin/pricing/station/:stationId` | 501 | `{pricePerKwh}` applies to every charger of the station |
+| `PUT /admin/pricing/:chargerId` | works | `{pricePerKwh}` number > 0 and <= 5, max 2 decimals, returns `{charger}` (same shape as in the list), otherwise `400` with `details.pricePerKwh`; existing reservations keep the price they were shown (the session snapshots at start) |
+| `PUT /admin/pricing/station/:stationId` | works | `{pricePerKwh}` (same rules) applies to every charger of the station in one transaction; returns `{stationId, pricePerKwh, updatedCount}` |
 
 ## Admin: chargers, reservations, statistics (Eda)
 
 | Method and path | Status | Notes |
 | --- | --- | --- |
-| `GET /admin/chargers?stationId=` | works | `{chargers: [...]}` |
-| `POST /admin/chargers` | 501 | `{stationId, label, connectorType, powerKw, pricePerKwh, status}` `201`; (`stationId`,`label`) unique `409` |
-| `PUT /admin/chargers/:id` | 501 | same fields |
-| `DELETE /admin/chargers/:id` | 501 | `409 HAS_RESERVATIONS` when history exists; suggest setting status `offline` instead |
-| `GET /admin/chargers/:id/blocks` | works | `{blocks: [{id, chargerId, startTime, endTime, reason}]}` |
-| `POST /admin/chargers/:id/blocks` | 501 | `{startTime, endTime, reason}`; `409` when confirmed reservations are inside (list them in `details`) |
-| `DELETE /admin/chargers/blocks/:blockId` | 501 | `204` |
-| `GET /admin/reservations?status=` | works | all reservations |
-| `PATCH /admin/reservations/:id/status` | 501 | `{status: 'cancelled' \| 'completed'}`; notifies the customer |
-| `GET /admin/analytics/summary` | works | `{summary: {customers, stations, chargers, operationalChargers, reservationsToday, upcomingReservations, activeSessions, energyKwh, revenue}, reservationsPerDay: [{day, count}]}` |
-| `GET /admin/analytics/usage?from=&to=` | 501 | `{perStation: [{stationId, name, reservations, energyKwh, revenue, utilisationPct}], perHour: [{hour, count}], perDay: [{day, reservations, energyKwh, revenue}]}` |
+| `GET /admin/chargers?stationId=` | works | `{chargers: [{id, stationId, stationName, label, connectorType, powerKw, status, pricePerKwh}]}` |
+| `POST /admin/chargers` | works | `{stationId, label, connectorType, powerKw, pricePerKwh, status}` `201 {charger}`; (`stationId`,`label`) unique `409` |
+| `PUT /admin/chargers/:id` | works | same fields, `{charger}` |
+| `DELETE /admin/chargers/:id` | works | `204`; `409 HAS_RESERVATIONS` when history exists; suggest setting status `offline` instead |
+| `GET /admin/chargers/:id/blocks` | works | `{blocks: [{id, chargerId, startTime, endTime, reason, createdBy, createdAt}]}` |
+| `POST /admin/chargers/:id/blocks` | works | `{startTime, endTime, reason}` `201 {block}`; `409` when confirmed reservations are inside (list them in `details`) |
+| `DELETE /admin/chargers/blocks/:blockId` | works | `204` |
+| `GET /admin/reservations?status=` | works | `{reservations: [...]}`, all customers' reservations |
+| `PATCH /admin/reservations/:id/status` | works | `{status: 'cancelled' \| 'completed'}` returns `{reservation}`; notifies the customer |
+| `GET /admin/analytics/summary` | works | `{summary: {customers, stations, chargers, operationalChargers, reservationsToday, upcomingReservations, activeSessions, energyKwh, revenue}, reservationsPerDay: [{day, count}], chargingNow: [{id, startedAt, energyKwh, reservationEnd, customerName, stationName, chargerLabel}]}` |
+| `GET /admin/analytics/usage?from=&to=` | works | `{from, to, perStation: [{stationId, name, reservations, energyKwh, revenue, utilisationPct}], perCharger: [{chargerId, label, stationName, reservations, energyKwh, revenue, utilisationPct}], perHour: [{hour, count}], perDay: [{day, reservations, energyKwh, revenue}]}`. Dates `YYYY-MM-DD`; without them the last 30 days up to today; `from` after `to` or a range longer than 366 days answers `400`. The CSV export is built in the browser from this answer. |
