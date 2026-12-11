@@ -47,19 +47,20 @@ function typeCast(field, next) {
 }
 
 // MySQL 8 signs users in with caching_sha2_password. Over a plain (non-TLS) connection the
-// driver then needs the server's public key. Fetching it is only safe when the server is on
-// this computer, so it is allowed for localhost only. Without this, the first sign-in after
-// every MySQL restart fails on a MySQL Workbench / MySQL Server installation.
+// driver then needs the server's public key. Fetching it is only safe when nobody can sit
+// between the app and MySQL: on this computer (localhost), or on a private network that you
+// switch on explicitly with DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true (for example Railway's
+// internal network). Without this, the first sign-in after every MySQL restart fails.
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
-function connectionOptions(settings, extra = {}) {
+export function connectionOptions(settings, extra = {}) {
   return {
     host: settings.host,
     port: settings.port,
     user: settings.user,
     password: settings.password,
     charset: 'utf8mb4',
-    allowPublicKeyRetrieval: LOCAL_HOSTS.has(settings.host),
+    allowPublicKeyRetrieval: LOCAL_HOSTS.has(settings.host) || settings.allowPublicKeyRetrieval === true,
     ...extra,
   };
 }
@@ -246,7 +247,12 @@ function friendlyConnectionError(err, settings) {
     ER_NOT_SUPPORTED_AUTH_MODE: 'This MySQL account uses a sign-in method the driver cannot use. See docs/DATABASE.md, section "Troubleshooting".',
     ENOTFOUND: `The host "${settings.host}" was not found. Use DB_HOST=localhost in your .env file.`,
   };
-  const hint = hints[err.code];
+  let hint = hints[err.code];
+  if (!hint && /RSA public key/.test(err.message ?? '')) {
+    hint =
+      `MySQL at ${settings.host} needs its public key for the first sign-in. If the app and MySQL are on the same ` +
+      'private network (for example on Railway), set DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true. See docs/DEPLOY_RAILWAY.md.';
+  }
   if (!hint) return err;
   const friendly = new Error(hint);
   friendly.code = err.code;

@@ -94,6 +94,7 @@ voltflow-ev-charging/
 | [REQUIREMENTS.md](docs/REQUIREMENTS.md) | Requirements, rubric mapping and traceability checklist |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the app is built and why |
 | [DATABASE.md](docs/DATABASE.md) | MySQL setup, tables, relations, rules, troubleshooting |
+| [DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md) | Running the app and MySQL in the cloud (Railway) |
 | [API_CONTRACTS.md](docs/API_CONTRACTS.md) | Every endpoint, request, response and error |
 | [TASK_DISTRIBUTION.md](docs/TASK_DISTRIBUTION.md) | Who builds what, effort table, file ownership and merge policy |
 | [PROJECT_MANAGEMENT.md](docs/PROJECT_MANAGEMENT.md) | Branches, pull requests, definition of done, risks |
