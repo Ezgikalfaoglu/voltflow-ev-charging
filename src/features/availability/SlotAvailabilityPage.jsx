@@ -1,5 +1,6 @@
 // Browse a station's availability by day and pick a charging range. OWNER: Berfin.
-// Reads station and date from the URL and passes the chosen range to the reservation form.
+// Reads station, date and charger from the URL and passes the chosen range to the reservation form.
+// The station page sends ?station=1&charger=2 ("Find slots"): that charger's row is highlighted.
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import AvailabilityCalendar from '../../components/AvailabilityCalendar.jsx';
@@ -27,6 +28,7 @@ export default function SlotAvailabilityPage() {
   const [selection, setSelection] = useState(null);
 
   const stationId = params.get('station') ?? '';
+  const chargerParam = params.get('charger') ?? '';
   const requestedDate = params.get('date');
   const date = requestedDate && isValidLocalIso(`${requestedDate}T00:00`) ? requestedDate : todayLocal();
   const calendarKey = `${stationId}:${date}`;
@@ -42,10 +44,15 @@ export default function SlotAvailabilityPage() {
   const calendarReady = calendar && !grid.loading && !grid.error;
   const hasSlots = calendar?.chargers.some((charger) => charger.slots.length > 0);
   const selectedCharger = calendar?.chargers.find((charger) => charger.id === selected?.chargerId);
+  // Highlight only a charger that really belongs to this station.
+  const highlightedCharger = calendar?.chargers.find((charger) => String(charger.id) === chargerParam);
 
+  // Change station or date in the URL. The highlighted charger stays while the station stays the same.
   const update = (changes) => {
     setSelection(null);
-    setParams({ station: stationId, date, ...changes });
+    const next = { station: stationId, date, ...changes };
+    if (chargerParam && next.station === stationId) next.charger = chargerParam;
+    setParams(next);
   };
 
   const refreshExpiredSelection = () => {
@@ -152,7 +159,16 @@ export default function SlotAvailabilityPage() {
           <p className="muted small">
             Choose a free slot, then another on the same charger to extend the time. Use the arrow keys and Enter to select by keyboard.
           </p>
-          <AvailabilityCalendar key={calendarKey} chargers={calendar.chargers} selected={selected} onSelect={handleSelect} />
+          {highlightedCharger && (
+            <p className="small">Showing the slots of <strong>Charger {highlightedCharger.label}</strong>, chosen on the station page. Other chargers are listed too.</p>
+          )}
+          <AvailabilityCalendar
+            key={calendarKey}
+            chargers={calendar.chargers}
+            selected={selected}
+            onSelect={handleSelect}
+            highlightChargerId={highlightedCharger?.id ?? null}
+          />
           <div className="row row--between">
             <div aria-live="polite">
               {selected && selectedCharger ? (
