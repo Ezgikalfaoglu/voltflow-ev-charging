@@ -36,7 +36,7 @@ function columnsForStation(stationId) {
       header: 'Actions',
       render: (charger) => (
         <div className="row">
-          <Button size="sm" variant="secondary" to={paths.availability(stationId)} aria-label={`Check availability for charger ${charger.label}`}>
+          <Button size="sm" variant="secondary" to={paths.availability(stationId, charger.id)} aria-label={`Check availability for charger ${charger.label}`}>
             Find slots
           </Button>
           <Button
