@@ -112,5 +112,4 @@ Change `server/db/schema.sql` only through a PM-reviewed pull request, bump `SCH
 | `MySQL refused the user name or password` | Check `DB_USER` / `DB_PASSWORD` in `.env`. XAMPP's root has no password, so `DB_PASSWORD=` stays empty. |
 | `has schema version 1, but the code expects 2` | You have an old database. Stop the server and run `npm run db:reset`. |
 | `This MySQL account uses a sign-in method the driver cannot use` | Very old MySQL setups only. In Workbench run `ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY 'your password';` |
-| `MySQL at ... needs its public key for the first sign-in` | Only on hosting with MySQL on another machine: set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` (see [DEPLOY_RAILWAY.md](DEPLOY_RAILWAY.md)) |
 | Port 3306 already in use when starting XAMPP MySQL | Another MySQL (for example MySQL Server from Workbench) is already running. Use that one, or stop it before starting XAMPP's. |

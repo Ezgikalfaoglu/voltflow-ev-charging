@@ -137,15 +137,3 @@ test('a wrong password gives a clear message', async () => {
   const settings = { ...testDatabaseSettings(), password: 'certainly-not-the-password' };
   await assert.rejects(DbService.createDatabaseIfMissing(settings), /DB_USER and DB_PASSWORD/);
 });
-
-test('public key retrieval is allowed for localhost and, when switched on, for a private network', async () => {
-  const { connectionOptions } = await import('../dbService.js');
-  const base = { port: 3306, user: 'root', password: 'x' };
-  assert.equal(connectionOptions({ ...base, host: 'localhost' }).allowPublicKeyRetrieval, true);
-  assert.equal(connectionOptions({ ...base, host: '127.0.0.1' }).allowPublicKeyRetrieval, true);
-  assert.equal(connectionOptions({ ...base, host: 'mysql.railway.internal' }).allowPublicKeyRetrieval, false);
-  assert.equal(
-    connectionOptions({ ...base, host: 'mysql.railway.internal', allowPublicKeyRetrieval: true }).allowPublicKeyRetrieval,
-    true
-  );
-});
