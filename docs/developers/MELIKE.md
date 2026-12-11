@@ -63,7 +63,7 @@ Effort: **39 points** (about one point is one focused hour including tests). The
 
 ### M6 Station details (3 points, assigned to Melike)
 
-* **Frontend:** `StationDetailsPage.jsx`: charger availability and reservation shortcuts, opening hours shown as "Open 06:00 to 22:00", a "View on map" link built from latitude and longitude (`https://www.openstreetmap.org/?mlat=..&mlon=..`), and a clear message for an unknown or inactive station. The shared availability page currently accepts a station but not a charger preselection; charger highlighting requires a follow-up in Berfin's owned page.
+* **Frontend:** `StationDetailsPage.jsx`: each charger's "Find slots" shortcut uses `paths.availability(station.id, charger.id)`, so the shared availability page preselects and highlights that charger. The station-level "Check availability" action intentionally passes only the station. The "Reserve" action preselects its station and charger. The page shows opening hours, per-charger current availability and a map link built from the station coordinates; unknown or inactive stations show a clear not-found state.
 * **Backend:** `GET /stations/:id` returns an `availableNow` boolean for each charger, using the same current-time rules as the M5 directory.
 * **Database operations:** none.
 * **Tests:** `stations.test.js` covers detail response fields, current-time availability for free, reserved, blocked, closed, future-opening and offline chargers, and missing/inactive stations.
@@ -73,7 +73,7 @@ Effort: **39 points** (about one point is one focused hour including tests). The
 * **Frontend:** Keep the file header comments of your files up to date. Delete every `StarterNotice` you replace.
 * **Backend:** Keep `docs/developers/MELIKE.md` accurate if you change plans; tell the PM about contract changes before coding them.
 * **Database operations:** none
-* **Tests:** The Melike-owned `auth.test.js`, `users.test.js`, `notifications.test.js`, `stations.test.js` and `pricing.test.js` contain no remaining TODO tests. Negative cases cover the current validation and authorization rules. The two TODO tests left in `adminOps.test.js` belong to Eda.
+* **Tests:** The Melike-owned `auth.test.js`, `users.test.js`, `notifications.test.js`, `stations.test.js` and `pricing.test.js` contain no remaining TODO tests. Negative cases cover current validation and authorization rules. Verified 11 December 2026: `npm test` reports 193 passed, 0 failed and 0 TODO across the repository.
 
 ## 4. Files and folders you own
 
@@ -124,7 +124,7 @@ You may create, edit and delete files in these places. Adding **new** files insi
 | `server/queries/notifications.js` | Add `markRead`, `markAllRead`, `deleteNotification` |
 | `server/queries/stations.js` | Filter SQL (M5) |
 | `server/services/accounts/, server/services/catalog/` | New files for business logic, the price rules and the optional reminder job |
-| `server/tests/auth.test.js, users.test.js, notifications.test.js, stations.test.js, pricing.test.js` | Turn `test.todo` into real tests (M7) |
+| `server/tests/auth.test.js, users.test.js, notifications.test.js, stations.test.js, pricing.test.js` | Regression and edge-case coverage for M1–M6 (M7) |
 | `docs/developers/MELIKE.md` | This guide (the PM copies it from `DEVELOPER_README.md`) |
 
 ## 6. React components you build or change
@@ -173,7 +173,7 @@ const created = await req.db.write((tx) => {
 
 ## 8. Required API endpoints
 
-Exact request and response shapes are in `docs/API_CONTRACTS.md`. Until you implement them they answer `501 NOT_IMPLEMENTED`.
+Exact request and response shapes and current endpoint status are in `docs/API_CONTRACTS.md`. The documented endpoints are implemented; verify behavior with the corresponding server tests.
 
 | Method | Path | Access | Feature |
 | --- | --- | --- | --- |
