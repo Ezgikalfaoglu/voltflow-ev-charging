@@ -20,6 +20,9 @@ export const dbSettings = {
   user: env.DB_USER || 'root',
   password: env.DB_PASSWORD ?? '',
   database: env.DB_NAME || 'voltflow',
+  // Only for a MySQL server on a private network you trust (for example Railway's internal
+  // network). See dbService.js, connectionOptions(), and docs/DEPLOY_RAILWAY.md.
+  allowPublicKeyRetrieval: env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
 };
 
 export const config = {
@@ -35,4 +38,7 @@ export const config = {
   bcryptRounds: Number(env.BCRYPT_ROUNDS) || 10,
   // Simulated charging: 1 real second equals this many simulated seconds.
   simSpeed: Number(env.SIM_SPEED) || 60,
+  // Set TRUST_PROXY=1 when the app runs behind one hosting proxy (Railway, Render), so req.ip
+  // is the visitor's address and login throttling counts per visitor, not per proxy.
+  trustProxy: Number(env.TRUST_PROXY) || 0,
 };
