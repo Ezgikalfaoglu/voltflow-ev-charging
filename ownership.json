@@ -3,7 +3,7 @@
   "owners": {
     "melike": {
       "name": "Melike Şahin",
-      "branches": ["dev/melike-sahin"],
+      "branches": ["dev/melike-sahin", "dev/melike-sahin-mysql"],
       "paths": [
         "src/features/auth/",
         "src/features/profile/",
