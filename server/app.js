@@ -17,7 +17,6 @@ export async function createApp({ database = dbSettings, jwtSecret, seed = true,
 
   const app = express();
   app.disable('x-powered-by');
-  if (config.trustProxy) app.set('trust proxy', config.trustProxy);
   app.locals.jwtSecret = jwtSecret || loadJwtSecret(config.jwtSecret, config.secretDir);
 
   app.use((req, res, next) => {
