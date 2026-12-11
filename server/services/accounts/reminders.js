@@ -6,8 +6,8 @@ import { addMinutes } from '../../../shared/time.js';
 /** Create one in-app reminder for each confirmed reservation starting within the next 24 hours. */
 export function createUpcomingReservationReminders(db, now) {
   const until = addMinutes(now, 24 * 60);
-  return db.write((tx) => {
-    const reservations = tx.all(
+  return db.write(async (tx) => {
+    const reservations = await tx.all(
       `SELECT r.id, r.user_id, r.start_time, s.name AS station_name, c.label AS charger_label
          FROM reservations r
          JOIN chargers c ON c.id = r.charger_id
@@ -22,7 +22,7 @@ export function createUpcomingReservationReminders(db, now) {
     );
 
     for (const reservation of reservations) {
-      createNotification(tx, {
+      await createNotification(tx, {
         userId: reservation.user_id,
         type: 'reservation_reminder',
         title: 'Upcoming reservation',

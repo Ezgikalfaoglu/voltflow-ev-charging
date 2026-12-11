@@ -12,10 +12,10 @@ import { createCharger, updateCharger, deleteCharger, createBlock, deleteBlock }
 
 const router = Router();
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const stationId = req.query.stationId ? parseId(req.query.stationId, 'stationId') : null;
   const chargers = camelRows(
-    req.db.all(
+    await req.db.all(
       `SELECT c.id, c.station_id, c.label, c.connector_type, c.power_kw, c.status, c.price_per_kwh,
               s.name AS station_name
          FROM chargers c JOIN stations s ON s.id = c.station_id
@@ -27,8 +27,8 @@ router.get('/', (req, res) => {
   res.json({ chargers });
 });
 
-router.get('/:id/blocks', (req, res) => {
-  res.json({ blocks: listBlocksForCharger(req.db, parseId(req.params.id)) });
+router.get('/:id/blocks', async (req, res) => {
+  res.json({ blocks: await listBlocksForCharger(req.db, parseId(req.params.id)) });
 });
 
 router.post('/', async (req, res) => {

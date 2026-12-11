@@ -10,8 +10,8 @@ import { createStation, updateStation, deleteStation } from '../services/admin/s
 
 const router = Router();
 
-router.get('/', (req, res) => {
-  res.json({ stations: listAllStations(req.db) });
+router.get('/', async (req, res) => {
+  res.json({ stations: await listAllStations(req.db) });
 });
 
 router.post('/', async (req, res) => {

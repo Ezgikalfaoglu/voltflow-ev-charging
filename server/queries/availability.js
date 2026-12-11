@@ -15,16 +15,16 @@ function slotTime(date, minute) {
   return combine(date, `${hours}:${minutes}`);
 }
 
-export function buildDayGrid(db, station, chargers, date) {
+export async function buildDayGrid(db, station, chargers, date) {
   const dayStart = combine(date, '00:00');
   const dayEnd = combine(addDays(date, 1), '00:00');
-  const reservations = db.all(
+  const reservations = await db.all(
     `SELECT r.charger_id, r.start_time, r.end_time
        FROM reservations r JOIN chargers c ON c.id = r.charger_id
       WHERE c.station_id = ? AND r.status = 'confirmed' AND r.start_time < ? AND r.end_time > ?`,
     [station.id, dayEnd, dayStart]
   );
-  const blocks = db.all(
+  const blocks = await db.all(
     `SELECT b.charger_id, b.start_time, b.end_time
        FROM availability_blocks b JOIN chargers c ON c.id = b.charger_id
       WHERE c.station_id = ? AND b.start_time < ? AND b.end_time > ?`,
@@ -65,5 +65,5 @@ export function buildDayGrid(db, station, chargers, date) {
   });
 }
 
-export const listBlocksForCharger = (db, chargerId) =>
-  camelRows(db.all('SELECT * FROM availability_blocks WHERE charger_id = ? ORDER BY start_time', [chargerId]));
+export const listBlocksForCharger = async (db, chargerId) =>
+  camelRows(await db.all('SELECT * FROM availability_blocks WHERE charger_id = ? ORDER BY start_time', [chargerId]));

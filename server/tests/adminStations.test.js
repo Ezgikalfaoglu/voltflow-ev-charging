@@ -12,7 +12,7 @@ before(async () => {
 after(() => t.close());
 
 test('admin station list includes inactive stations and charger counts', async () => {
-  await t.db.write((tx) => tx.run("UPDATE stations SET status = 'inactive' WHERE id = 2"));
+  await t.db.write(async (tx) => await tx.run("UPDATE stations SET status = 'inactive' WHERE id = 2"));
   const { status, body } = await t.request('GET', '/api/admin/stations', { token: admin });
   assert.equal(status, 200);
   const inactive = body.stations.find((s) => s.id === 2);
@@ -114,8 +114,8 @@ test('DELETE /api/admin/stations/:id removes a station without history together 
   };
   const created = await t.request('POST', '/api/admin/stations', { token: admin, body });
   const id = created.body.station.id;
-  await t.db.write((tx) =>
-    tx.run(
+  await t.db.write(async (tx) =>
+    await tx.run(
       "INSERT INTO chargers (station_id, label, connector_type, power_kw, price_per_kwh) VALUES (?, 'Z1', 'CCS2', 50, 0.4)",
       [id]
     )
@@ -123,17 +123,17 @@ test('DELETE /api/admin/stations/:id removes a station without history together 
 
   const deleted = await t.request('DELETE', `/api/admin/stations/${id}`, { token: admin });
   assert.equal(deleted.status, 204);
-  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM stations WHERE id = ?', [id]).n, 0);
-  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM chargers WHERE station_id = ?', [id]).n, 0);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS n FROM stations WHERE id = ?', [id])).n, 0);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS n FROM chargers WHERE station_id = ?', [id])).n, 0);
 });
 
 test('DELETE /api/admin/stations/:id answers 409 for a station with reservation history and suggests "inactive"', async () => {
-  const row = t.db.get(
+  const row = await t.db.get(
     'SELECT c.station_id AS stationId FROM reservations r JOIN chargers c ON c.id = r.charger_id LIMIT 1'
   );
   const { status, body } = await t.request('DELETE', `/api/admin/stations/${row.stationId}`, { token: admin });
   assert.equal(status, 409);
   assert.equal(body.error.code, 'HAS_RESERVATIONS');
   assert.match(body.error.message, /inactive/);
-  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM stations WHERE id = ?', [row.stationId]).n, 1);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS n FROM stations WHERE id = ?', [row.stationId])).n, 1);
 });

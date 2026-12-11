@@ -78,7 +78,7 @@ test('PUT /api/users/profile validates name, phone, vehicle, connector and batte
 test('PUT /api/users/profile rejects empty updates and attempts to change e-mail, role or another user', async () => {
   const token = await t.loginCustomer();
   const before = (await t.request('GET', '/api/users/profile', { token })).body.user;
-  const other = t.db.get('SELECT id, name, email, role FROM users WHERE email = ?', ['can@voltflow.demo']);
+  const other = await t.db.get('SELECT id, name, email, role FROM users WHERE email = ?', ['can@voltflow.demo']);
 
   const empty = await t.request('PUT', '/api/users/profile', { token, body: {} });
   assert.equal(empty.status, 400);
@@ -92,7 +92,7 @@ test('PUT /api/users/profile rejects empty updates and attempts to change e-mail
   assert.ok(forbiddenFields.body.error.details.email);
   assert.ok(forbiddenFields.body.error.details.role);
   assert.ok(forbiddenFields.body.error.details.userId);
-  assert.equal(t.db.get('SELECT name FROM users WHERE id = ?', [other.id]).name, other.name);
+  assert.equal((await t.db.get('SELECT name FROM users WHERE id = ?', [other.id])).name, other.name);
   const after = (await t.request('GET', '/api/users/profile', { token })).body.user;
   assert.equal(after.id, before.id);
   assert.equal(after.email, before.email);
@@ -174,24 +174,24 @@ test('PUT /api/users/password rejects a wrong current password, weak password an
 
 test('DELETE /api/users/profile requires the correct password and cascades account data', async () => {
   const token = await t.loginCustomer();
-  const user = t.db.get('SELECT id FROM users WHERE email = ?', ['ayse@voltflow.demo']);
+  const user = await t.db.get('SELECT id FROM users WHERE email = ?', ['ayse@voltflow.demo']);
   const relatedBefore = {
-    reservations: t.db.get('SELECT COUNT(*) AS count FROM reservations WHERE user_id = ?', [user.id]).count,
-    notifications: t.db.get('SELECT COUNT(*) AS count FROM notifications WHERE user_id = ?', [user.id]).count,
-    sessions: t.db.get('SELECT COUNT(*) AS count FROM charging_sessions s JOIN reservations r ON r.id = s.reservation_id WHERE r.user_id = ?', [user.id]).count,
+    reservations: (await t.db.get('SELECT COUNT(*) AS count FROM reservations WHERE user_id = ?', [user.id])).count,
+    notifications: (await t.db.get('SELECT COUNT(*) AS count FROM notifications WHERE user_id = ?', [user.id])).count,
+    sessions: (await t.db.get('SELECT COUNT(*) AS count FROM charging_sessions s JOIN reservations r ON r.id = s.reservation_id WHERE r.user_id = ?', [user.id])).count,
   };
   const wrongPassword = await t.request('DELETE', '/api/users/profile', { token, body: { password: 'wrong' } });
   assert.equal(wrongPassword.status, 400);
   assert.ok(wrongPassword.body.error.details.password);
-  assert.ok(t.db.get('SELECT id FROM users WHERE id = ?', [user.id]));
+  assert.ok(await t.db.get('SELECT id FROM users WHERE id = ?', [user.id]));
 
   const { status, body } = await t.request('DELETE', '/api/users/profile', { token, body: { password: 'Customer123!' } });
   assert.equal(status, 204);
   assert.equal(body, null);
-  assert.equal(t.db.get('SELECT id FROM users WHERE id = ?', [user.id]), undefined);
-  assert.equal(t.db.get('SELECT COUNT(*) AS count FROM reservations WHERE user_id = ?', [user.id]).count, 0);
-  assert.equal(t.db.get('SELECT COUNT(*) AS count FROM notifications WHERE user_id = ?', [user.id]).count, 0);
-  assert.equal(t.db.get('SELECT COUNT(*) AS count FROM charging_sessions s JOIN reservations r ON r.id = s.reservation_id WHERE r.user_id = ?', [user.id]).count, 0);
+  assert.equal(await t.db.get('SELECT id FROM users WHERE id = ?', [user.id]), undefined);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS count FROM reservations WHERE user_id = ?', [user.id])).count, 0);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS count FROM notifications WHERE user_id = ?', [user.id])).count, 0);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS count FROM charging_sessions s JOIN reservations r ON r.id = s.reservation_id WHERE r.user_id = ?', [user.id])).count, 0);
   assert.ok(relatedBefore.reservations > 0);
   assert.ok(relatedBefore.notifications > 0);
   assert.ok(relatedBefore.sessions > 0);
@@ -204,8 +204,8 @@ test('DELETE /api/users/profile rejects administrator accounts and missing passw
   const adminToken = await t.loginAdmin();
   const forbidden = await t.request('DELETE', '/api/users/profile', { token: adminToken, body: { password: 'Admin123!' } });
   assert.equal(forbidden.status, 403);
-  const admin = t.db.get('SELECT id FROM users WHERE email = ?', ['admin@voltflow.demo']);
-  assert.ok(t.db.get('SELECT id FROM users WHERE id = ?', [admin.id]));
+  const admin = await t.db.get('SELECT id FROM users WHERE email = ?', ['admin@voltflow.demo']);
+  assert.ok(await t.db.get('SELECT id FROM users WHERE id = ?', [admin.id]));
 
   const customerToken = await t.loginCustomer({ email: 'can@voltflow.demo', password: 'Customer123!' });
   const missingPassword = await t.request('DELETE', '/api/users/profile', { token: customerToken, body: {} });

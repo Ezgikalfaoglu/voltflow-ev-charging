@@ -45,14 +45,14 @@ function makeScheduledSession({
   chargerLabel = 'A1',
 } = {}) {
   const now = nowLocalIso();
-  return t.db.write((tx) => {
-    const customer = tx.get('SELECT id FROM users WHERE email = ?', [customerEmail]);
-    const charger = tx.get('SELECT id FROM chargers WHERE station_id = ? AND label = ?', [1, chargerLabel]);
-    const { lastInsertRowid: reservationId } = tx.run(
+  return t.db.write(async (tx) => {
+    const customer = await tx.get('SELECT id FROM users WHERE email = ?', [customerEmail]);
+    const charger = await tx.get('SELECT id FROM chargers WHERE station_id = ? AND label = ?', [1, chargerLabel]);
+    const { lastInsertRowid: reservationId } = await tx.run(
       'INSERT INTO reservations (user_id, charger_id, start_time, end_time) VALUES (?, ?, ?, ?)',
       [customer.id, charger.id, addMinutes(now, startsIn), addMinutes(now, endsIn)]
     );
-    const { lastInsertRowid: id } = tx.run(
+    const { lastInsertRowid: id } = await tx.run(
       'INSERT INTO charging_sessions (reservation_id) VALUES (?)',
       [reservationId]
     );
@@ -64,10 +64,10 @@ const start = (id, token) => t.request('POST', `/api/sessions/${id}/start`, { to
 const progress = (id, token) => t.request('GET', `/api/sessions/${id}/progress`, { token });
 const stop = (id, token) => t.request('POST', `/api/sessions/${id}/stop`, { token });
 
-const completionCount = (reservationId) => t.db.get(
+const completionCount = async (reservationId) => (await t.db.get(
   "SELECT COUNT(*) AS count FROM notifications WHERE reservation_id = ? AND type = 'session_completed'",
   [reservationId]
-).count;
+)).count;
 
 test('POST /api/sessions/:id/start moves a scheduled session to "charging" only inside its reservation window', async (context) => {
   useSessionClock(context);
@@ -112,7 +112,7 @@ test('GET /api/sessions/:id/progress returns progress, duration, energy, cost an
     estimatedCompletion: nowLocalIso(),
     isSimulated: true,
   });
-  const stored = t.db.get('SELECT energy_kwh, progress_pct FROM charging_sessions WHERE id = ?', [id]);
+  const stored = await t.db.get('SELECT energy_kwh, progress_pct FROM charging_sessions WHERE id = ?', [id]);
   assert.equal(stored.energy_kwh, 18);
   assert.equal(stored.progress_pct, 50);
 });
@@ -144,12 +144,12 @@ test('reaching the target marks the session "completed" and creates a session_co
   context.mock.timers.tick(24_000);
   const results = await Promise.all([progress(id, token), progress(id, token)]);
   assert.ok(results.every(({ status, body }) => status === 200 && body.status === 'completed'));
-  assert.equal(completionCount(reservationId), 1);
-  assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
+  assert.equal(await completionCount(reservationId), 1);
+  assert.equal((await t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId])).status, 'completed');
 
   await t.restart();
   assert.equal((await progress(id, token)).body.progressPct, 100);
-  assert.equal(completionCount(reservationId), 1);
+  assert.equal(await completionCount(reservationId), 1);
 });
 
 test('POST /api/sessions/:id/stop ends the session early and stores partial energy and cost', async (context) => {
@@ -168,8 +168,8 @@ test('POST /api/sessions/:id/stop ends the session early and stores partial ener
   assert.equal(body.session.endedAt, nowLocalIso());
   assert.equal(body.session.isSimulated, true);
   assert.equal((await stop(id, token)).status, 409);
-  assert.equal(completionCount(reservationId), 1);
-  assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
+  assert.equal(await completionCount(reservationId), 1);
+  assert.equal((await t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId])).status, 'completed');
 });
 
 test('progress stops counting energy at the end of the reservation window', async (context) => {
@@ -192,9 +192,9 @@ test('price changes after the session started do not change its cost (price snap
   const token = await t.loginCustomer();
   const { id, chargerId } = await makeScheduledSession();
   assert.equal((await start(id, token)).status, 200);
-  context.after(() => t.db.write((tx) => tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [0.55, chargerId])));
+  context.after(() => t.db.write(async (tx) => await tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [0.55, chargerId])));
 
-  await t.db.write((tx) => tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [0.99, chargerId]));
+  await t.db.write(async (tx) => await tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [0.99, chargerId]));
   context.mock.timers.tick(12_000);
   const { status, body } = await progress(id, token);
   assert.equal(status, 200);
@@ -230,7 +230,7 @@ test('reading an expired session finalizes its energy, reservation and notificat
 
   context.mock.timers.tick(60_000);
   assert.equal((await t.request('GET', `/api/sessions/${id}`, { token: other })).status, 403);
-  assert.equal(completionCount(reservationId), 0);
+  assert.equal(await completionCount(reservationId), 0);
   const reads = await Promise.all([
     t.request('GET', `/api/sessions/${id}`, { token }),
     t.request('GET', `/api/sessions/${id}`, { token }),
@@ -242,8 +242,8 @@ test('reading an expired session finalizes its energy, reservation and notificat
     assert.equal(body.session.energyKwh, 7.125);
     assert.equal(body.session.cost, 3.92);
   }
-  assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
-  assert.equal(completionCount(reservationId), 1);
+  assert.equal((await t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId])).status, 'completed');
+  assert.equal(await completionCount(reservationId), 1);
 });
 
 test('session history closes expired charging sessions only for the signed-in customer', async (context) => {
@@ -262,15 +262,15 @@ test('session history closes expired charging sessions only for the signed-in cu
   assert.equal(status, 200);
   assert.equal(body.sessions.find((session) => session.id === expired.id).status, 'completed');
   assert.equal(body.sessions.find((session) => session.id === missed.id).status, 'scheduled');
-  assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [otherExpired.id]).status, 'charging');
-  assert.equal(completionCount(expired.reservationId), 1);
-  assert.equal(completionCount(missed.reservationId), 0);
-  assert.equal(completionCount(otherExpired.reservationId), 0);
+  assert.equal((await t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [otherExpired.id])).status, 'charging');
+  assert.equal(await completionCount(expired.reservationId), 1);
+  assert.equal(await completionCount(missed.reservationId), 0);
+  assert.equal(await completionCount(otherExpired.reservationId), 0);
 
   const active = await t.request('GET', '/api/sessions/active', { token: other });
   assert.equal(active.status, 200);
   assert.equal(active.body.session, null);
-  assert.equal(completionCount(otherExpired.reservationId), 1);
+  assert.equal(await completionCount(otherExpired.reservationId), 1);
 });
 
 test('the expiry sweep works across customers on a reopened database before any API read', async (context) => {
@@ -291,10 +291,10 @@ test('the expiry sweep works across customers on a reopened database before any 
   await completeExpiredSessions(t.db);
 
   for (const { id, reservationId } of [first, second]) {
-    assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [id]).status, 'completed');
-    assert.equal(t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId]).status, 'completed');
-    assert.equal(completionCount(reservationId), 1);
+    assert.equal((await t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [id])).status, 'completed');
+    assert.equal((await t.db.get('SELECT status FROM reservations WHERE id = ?', [reservationId])).status, 'completed');
+    assert.equal(await completionCount(reservationId), 1);
   }
-  assert.equal(t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [ongoing.id]).status, 'charging');
-  assert.equal(completionCount(ongoing.reservationId), 0);
+  assert.equal((await t.db.get('SELECT status FROM charging_sessions WHERE id = ?', [ongoing.id])).status, 'charging');
+  assert.equal(await completionCount(ongoing.reservationId), 0);
 });

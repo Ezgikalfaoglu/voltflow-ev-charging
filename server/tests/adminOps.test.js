@@ -30,7 +30,7 @@ test('admin charger list can be filtered by station', async () => {
 });
 
 test('the seeded maintenance block can be listed', async () => {
-  const hubB1 = t.db.get("SELECT id FROM chargers WHERE station_id = 1 AND label = 'B1'").id;
+  const hubB1 = (await t.db.get("SELECT id FROM chargers WHERE station_id = 1 AND label = 'B1'")).id;
   const { status, body } = await t.request('GET', `/api/admin/chargers/${hubB1}/blocks`, { token: admin });
   assert.equal(status, 200);
   assert.equal(body.blocks.length, 1);
@@ -49,7 +49,7 @@ test('admin reservation list supports a status filter and rejects unknown status
 // ---- Eda: implement these on dev/turkan-eda-ulucay -------------------------------------------
 test('analytics summary lists the sessions that are charging now (admin dashboard)', async () => {
   const { body } = await t.request('GET', '/api/admin/analytics/summary', { token: admin });
-  const expected = t.db.get("SELECT COUNT(*) AS n FROM charging_sessions WHERE status = 'charging'").n;
+  const expected = (await t.db.get("SELECT COUNT(*) AS n FROM charging_sessions WHERE status = 'charging'")).n;
   assert.equal(body.chargingNow.length, expected);
   for (const row of body.chargingNow) {
     assert.ok(row.customerName && row.stationName && row.chargerLabel && row.reservationEnd);
@@ -63,15 +63,15 @@ test('GET /api/admin/analytics/usage returns usage per station and charger for a
   assert.equal(status, 200);
   assert.equal(body.perDay.length, 15); // every day of the range, also days without reservations
   assert.equal(body.perHour.length, 24);
-  assert.equal(body.perStation.length, t.db.get('SELECT COUNT(*) AS n FROM stations').n);
-  assert.equal(body.perCharger.length, t.db.get('SELECT COUNT(*) AS n FROM chargers').n);
+  assert.equal(body.perStation.length, (await t.db.get('SELECT COUNT(*) AS n FROM stations')).n);
+  assert.equal(body.perCharger.length, (await t.db.get('SELECT COUNT(*) AS n FROM chargers')).n);
   for (const s of body.perStation) assert.ok(s.utilisationPct >= 0 && s.utilisationPct <= 100);
 
   // The reservation counts agree with a hand-written query.
-  const expected = t.db.get(
+  const expected = (await t.db.get(
     "SELECT COUNT(*) AS n FROM reservations WHERE status != 'cancelled' AND substr(start_time, 1, 10) BETWEEN ? AND ?",
     [from, to]
-  ).n;
+  )).n;
   assert.equal(body.perStation.reduce((sum, s) => sum + s.reservations, 0), expected);
   assert.equal(body.perHour.reduce((sum, h) => sum + h.count, 0), expected);
 
@@ -88,7 +88,7 @@ test('usage statistics: revenue and energy equal the sums of the completed sessi
   const from = addDays(todayLocal(), -30);
   const to = todayLocal();
   const { body } = await t.request('GET', `/api/admin/analytics/usage?from=${from}&to=${to}`, { token: admin });
-  const sums = t.db.get(
+  const sums = await t.db.get(
     `SELECT COALESCE(SUM(cs.energy_kwh), 0) AS energy, COALESCE(SUM(cs.cost), 0) AS revenue
        FROM charging_sessions cs JOIN reservations r ON r.id = cs.reservation_id
       WHERE cs.status = 'completed' AND r.status != 'cancelled' AND substr(r.start_time, 1, 10) BETWEEN ? AND ?`,
@@ -126,7 +126,7 @@ test('POST /api/admin/chargers creates a charger and validates connector, power 
 });
 
 test('PUT /api/admin/chargers/:id changes status to maintenance/offline and the slot grid shows it', async () => {
-  const charger = t.db.get("SELECT * FROM chargers WHERE station_id = 1 AND status = 'operational' LIMIT 1");
+  const charger = await t.db.get("SELECT * FROM chargers WHERE station_id = 1 AND status = 'operational' LIMIT 1");
   const body = {
     stationId: charger.station_id,
     label: charger.label,
@@ -146,7 +146,7 @@ test('PUT /api/admin/chargers/:id changes status to maintenance/offline and the 
 });
 
 test('DELETE /api/admin/chargers/:id answers 409 when the charger has reservation history', async () => {
-  const used = t.db.get('SELECT charger_id AS id FROM reservations LIMIT 1');
+  const used = await t.db.get('SELECT charger_id AS id FROM reservations LIMIT 1');
   const refused = await t.request('DELETE', `/api/admin/chargers/${used.id}`, { token: admin });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.error.code, 'HAS_RESERVATIONS');
@@ -155,11 +155,11 @@ test('DELETE /api/admin/chargers/:id answers 409 when the charger has reservatio
   const created = await t.request('POST', '/api/admin/chargers', { token: admin, body });
   const deleted = await t.request('DELETE', `/api/admin/chargers/${created.body.charger.id}`, { token: admin });
   assert.equal(deleted.status, 204);
-  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM chargers WHERE id = ?', [created.body.charger.id]).n, 0);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS n FROM chargers WHERE id = ?', [created.body.charger.id])).n, 0);
 });
 test('POST /api/admin/chargers/:id/blocks refuses a window that overlaps a confirmed reservation (409)', async () => {
   // 1. A free window far in the future can be blocked, and customers then see the slots as blocked.
-  const charger = t.db.get("SELECT id, station_id FROM chargers WHERE status = 'operational' LIMIT 1");
+  const charger = await t.db.get("SELECT id, station_id FROM chargers WHERE status = 'operational' LIMIT 1");
   const day = addDays(todayLocal(), 20);
   const window = { startTime: `${day}T10:00`, endTime: `${day}T11:00`, reason: 'Cable check' };
   const created = await t.request('POST', `/api/admin/chargers/${charger.id}/blocks`, { token: admin, body: window });
@@ -171,7 +171,7 @@ test('POST /api/admin/chargers/:id/blocks refuses a window that overlaps a confi
   assert.equal(slot.state, 'blocked');
 
   // 2. A window over a confirmed reservation is refused and the reservation is named.
-  const booked = t.db.get("SELECT * FROM reservations WHERE status = 'confirmed' ORDER BY start_time DESC LIMIT 1");
+  const booked = await t.db.get("SELECT * FROM reservations WHERE status = 'confirmed' ORDER BY start_time DESC LIMIT 1");
   const clash = { startTime: booked.start_time, endTime: booked.end_time, reason: 'Repair' };
   const refused = await t.request('POST', `/api/admin/chargers/${booked.charger_id}/blocks`, { token: admin, body: clash });
   assert.equal(refused.status, 409);
@@ -185,17 +185,17 @@ test('POST /api/admin/chargers/:id/blocks refuses a window that overlaps a confi
 });
 
 test('DELETE /api/admin/chargers/blocks/:blockId removes a block', async () => {
-  const block = t.db.get('SELECT id FROM availability_blocks LIMIT 1');
+  const block = await t.db.get('SELECT id FROM availability_blocks LIMIT 1');
   const removed = await t.request('DELETE', `/api/admin/chargers/blocks/${block.id}`, { token: admin });
   assert.equal(removed.status, 204);
-  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM availability_blocks WHERE id = ?', [block.id]).n, 0);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS n FROM availability_blocks WHERE id = ?', [block.id])).n, 0);
 
   const again = await t.request('DELETE', `/api/admin/chargers/blocks/${block.id}`, { token: admin });
   assert.equal(again.status, 404);
 });
 
 test('PATCH /api/admin/reservations/:id/status lets an admin cancel a reservation and notifies the customer', async () => {
-  const upcoming = t.db.get(
+  const upcoming = await t.db.get(
     "SELECT * FROM reservations WHERE status = 'confirmed' AND start_time > ? ORDER BY start_time LIMIT 1",
     [nowLocalIso()]
   );
@@ -210,12 +210,12 @@ test('PATCH /api/admin/reservations/:id/status lets an admin cancel a reservatio
   assert.equal(bad.status, 400);
 
   // Admin cancels; the customer gets a notification and the slot is free again.
-  const before = t.db.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?', [upcoming.user_id]).n;
+  const before = (await t.db.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?', [upcoming.user_id])).n;
   const done = await t.request('PATCH', `/api/admin/reservations/${upcoming.id}/status`, { token: admin, body: { status: 'cancelled' } });
   assert.equal(done.status, 200);
   assert.equal(done.body.reservation.status, 'cancelled');
-  const note = t.db.get('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 1', [upcoming.user_id]);
-  assert.equal(t.db.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?', [upcoming.user_id]).n, before + 1);
+  const note = await t.db.get('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 1', [upcoming.user_id]);
+  assert.equal((await t.db.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?', [upcoming.user_id])).n, before + 1);
   assert.equal(note.type, 'reservation_cancelled');
   assert.equal(note.reservation_id, upcoming.id);
 

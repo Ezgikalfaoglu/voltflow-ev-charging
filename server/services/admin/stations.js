@@ -25,11 +25,11 @@ export function validateStation(input) {
 export async function createStation(db, input) {
   validateStation(input);
   const name = input.name.trim();
-  const id = await db.write((tx) => {
-    if (tx.get('SELECT id FROM stations WHERE name = ?', [name])) {
+  const id = await db.write(async (tx) => {
+    if (await tx.get('SELECT id FROM stations WHERE name = ?', [name])) {
       throw conflict('A station with this name already exists.', { name: 'This name is already used.' });
     }
-    const { lastInsertRowid } = tx.run(
+    const { lastInsertRowid } = await tx.run(
       `INSERT INTO stations (name, address, city, latitude, longitude, description, amenities,
                              opening_time, closing_time, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -39,19 +39,19 @@ export async function createStation(db, input) {
     );
     return lastInsertRowid;
   });
-  return getStation(db, id);
+  return await getStation(db, id);
 }
 
 
 export async function updateStation(db, id, input) {
   validateStation(input);
   const name = input.name.trim();
-  await db.write((tx) => {
-    if (!tx.get('SELECT id FROM stations WHERE id = ?', [id])) throw notFound('Station');
-    if (tx.get('SELECT id FROM stations WHERE name = ? AND id <> ?', [name, id])) {
+  await db.write(async (tx) => {
+    if (!(await tx.get('SELECT id FROM stations WHERE id = ?', [id]))) throw notFound('Station');
+    if (await tx.get('SELECT id FROM stations WHERE name = ? AND id <> ?', [name, id])) {
       throw conflict('A station with this name already exists.', { name: 'This name is already used.' });
     }
-    tx.run(
+    await tx.run(
       `UPDATE stations
           SET name = ?, address = ?, city = ?, latitude = ?, longitude = ?, description = ?,
               amenities = ?, opening_time = ?, closing_time = ?, status = ?
@@ -61,13 +61,13 @@ export async function updateStation(db, id, input) {
        input.openingTime, input.closingTime, input.status, id]
     );
   });
-  return getStation(db, id);
+  return await getStation(db, id);
 }
 
 export async function deleteStation(db, id) {
-  await db.write((tx) => {
-    if (!tx.get('SELECT id FROM stations WHERE id = ?', [id])) throw notFound('Station');
-    const { count } = tx.get(
+  await db.write(async (tx) => {
+    if (!(await tx.get('SELECT id FROM stations WHERE id = ?', [id]))) throw notFound('Station');
+    const { count } = await tx.get(
       `SELECT COUNT(*) AS count
          FROM reservations r
          JOIN chargers c ON c.id = r.charger_id
@@ -81,6 +81,6 @@ export async function deleteStation(db, id) {
         'HAS_RESERVATIONS'
       );
     }
-    tx.run('DELETE FROM stations WHERE id = ?', [id]);
+    await tx.run('DELETE FROM stations WHERE id = ?', [id]);
   });
 }

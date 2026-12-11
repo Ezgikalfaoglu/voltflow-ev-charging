@@ -57,7 +57,7 @@ Effort: **39 points** (about one point is one focused hour including tests). The
 ### M5 Station directory search and filters (7 points, assigned to Melike)
 
 * **Frontend:** `StationDirectoryPage.jsx`: a filter bar with a search box (name or address), city select, connector select, minimum power select and an "available now" checkbox; sort (name, price, power); result count; a "No stations match" empty state with a **Reset filters** button. Keep the filter values in the URL (`useSearchParams`) so the page can be reloaded or shared. Debounce typing by about 300 ms.
-* **Backend:** `GET /api/stations?q=&city=&connector=&minPower=&available=1` in `stations.js`; put the SQL in `server/queries/stations.js`. `q` matches name or address, case and accent insensitive (normalise in JavaScript, because SQLite `LIKE` does not fold `ı` and `İ`). Validate `minPower` is a number and `connector` is one of the three allowed values (else 400).
+* **Backend:** `GET /api/stations?q=&city=&connector=&minPower=&available=1` in `stations.js`; put the SQL in `server/queries/stations.js`. `q` matches name or address, case and accent insensitive (normalise in JavaScript, because a database `LIKE` does not fold Turkish `ı` and `İ` the same way everywhere). Validate `minPower` is a number and `connector` is one of the three allowed values (else 400).
 * **Database operations:** `SELECT` with parameters and `HAVING`/`EXISTS` on chargers; no writes.
 * **Tests:** `stations.test.js`: text search, connector and minimum power, city, available only.
 
@@ -155,21 +155,30 @@ You may create, edit and delete files in these places. Adding **new** files insi
 
 ### Patterns to copy (all already used on `main`)
 
-**API route** (see `server/routes/stations.js`): `router.get('/', (req, res) => { res.json({...}) })`. Use `req.db`, `req.user` (set by `requireAuth`). Throw `badRequest`, `forbidden`, `notFound`, `conflict` from `server/lib/errors.js`; never write error JSON by hand. Collect field problems in an `errors` object and call `assertValid(errors)`.
+**API route** (see `server/routes/stations.js`): `router.get('/', async (req, res) => { res.json({...}) })`. Use `req.db`, `req.user` (set by `requireAuth`). Throw `badRequest`, `forbidden`, `notFound`, `conflict` from `server/lib/errors.js`; never write error JSON by hand. Collect field problems in an `errors` object and call `assertValid(errors)`.
 
-**Write to the database** (always inside `db.write`, it makes the change atomic and saves the file):
+**Read from MySQL** (every call returns a Promise, so `await` it and make the handler `async`):
 
 ```js
-const created = await req.db.write((tx) => {
-  const { lastInsertRowid } = tx.run('INSERT INTO stations (name, address, city) VALUES (?, ?, ?)', [name, address, city]);
-  createNotification(tx, { userId, type: 'system', title: '...', message: '...' }); // optional, same transaction
+router.get('/', async (req, res) => {
+  const rows = await req.db.all('SELECT * FROM stations WHERE city = ?', [city]);
+  res.json({ stations: camelRows(rows) });
+});
+```
+
+**Write to MySQL** (always inside `db.write`: it is one transaction, and it is rolled back if anything throws):
+
+```js
+const created = await req.db.write(async (tx) => {
+  const { lastInsertRowid } = await tx.run('INSERT INTO stations (name, address, city) VALUES (?, ?, ?)', [name, address, city]);
+  await createNotification(tx, { userId, type: 'system', title: '...', message: '...' }); // optional, same transaction
   return lastInsertRowid;
 });
 ```
 
 **Page** (see `src/features/stations/StationDirectoryPage.jsx`): `const { data, error, loading, reload } = useAsync(() => api.get('/stations'), [])`, then render `LoadingState`, `ErrorState`, `EmptyState` or the data. Write calls: `await api.post('/reservations', body)` inside try/catch, `toast.success(...)` or show `err.details` next to the fields (`err` is an `ApiError` with `status`, `code`, `message`, `details`).
 
-**Tests** (see `server/tests/stations.test.js`): `let t; before(async () => { t = await startTestServer(); }); after(() => t.close());`, then `const token = await t.loginCustomer();` and `const { status, body } = await t.request('GET', '/api/reservations', { token });`. POST bodies go in `{ token, body: {...} }`. `t.db` reads and writes the test database directly, `t.restart()` simulates a server restart. Each test file starts its own server with a temporary database, so tests never touch `data/voltflow.db`.
+**Tests** (see `server/tests/stations.test.js`): `let t; before(async () => { t = await startTestServer(); }); after(() => t.close());`, then `const token = await t.loginCustomer();` and `const { status, body } = await t.request('GET', '/api/reservations', { token });`. POST bodies go in `{ token, body: {...} }`. `await t.db.get(...)` reads the test database directly, `t.restart()` simulates a server restart. Each test file starts its own server with its own temporary MySQL database (deleted at the end), so tests never touch your `voltflow` database.
 
 ## 8. Required API endpoints
 
@@ -199,7 +208,7 @@ Schema: `docs/DATABASE.md`. You do **not** change the schema; ask the PM.
 | notifications | welcome message (optional) | mark read | delete | list, count (exist) |
 | stations, chargers | no (Eda) | no | no | M5, M6 |
 
-All writes go through `db.write((tx) => ...)`, all values through `?` parameters.
+All database calls are awaited, all writes go through `db.write(async (tx) => ...)`, all values through `?` parameters. See [DATABASE.md](../DATABASE.md).
 
 ## 10. Step by step development checklist
 

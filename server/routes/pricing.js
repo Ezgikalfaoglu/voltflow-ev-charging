@@ -7,9 +7,9 @@ import { camelRows } from '../lib/rows.js';
 
 const router = Router();
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const chargers = camelRows(
-    req.db.all(
+    await req.db.all(
       `SELECT c.id, c.station_id, c.label, c.connector_type, c.power_kw, c.status, c.price_per_kwh,
               s.name AS station_name, s.city AS station_city
          FROM chargers c JOIN stations s ON s.id = c.station_id
@@ -31,10 +31,10 @@ function parsePrice(value) {
 router.put('/station/:stationId', async (req, res) => {
   const stationId = parseId(req.params.stationId, 'stationId');
   const pricePerKwh = parsePrice(req.body?.pricePerKwh);
-  const result = await req.db.write((tx) => {
-    const station = tx.get('SELECT id FROM stations WHERE id = ?', [stationId]);
+  const result = await req.db.write(async (tx) => {
+    const station = await tx.get('SELECT id FROM stations WHERE id = ?', [stationId]);
     if (!station) throw notFound('Station');
-    const { changes: updatedCount } = tx.run('UPDATE chargers SET price_per_kwh = ? WHERE station_id = ?', [pricePerKwh, stationId]);
+    const { changes: updatedCount } = await tx.run('UPDATE chargers SET price_per_kwh = ? WHERE station_id = ?', [pricePerKwh, stationId]);
     return { updatedCount };
   });
   res.json({ stationId, pricePerKwh, updatedCount: result.updatedCount });
@@ -43,11 +43,11 @@ router.put('/station/:stationId', async (req, res) => {
 router.put('/:chargerId', async (req, res) => {
   const chargerId = parseId(req.params.chargerId, 'chargerId');
   const pricePerKwh = parsePrice(req.body?.pricePerKwh);
-  const charger = await req.db.write((tx) => {
-    const existing = tx.get('SELECT id FROM chargers WHERE id = ?', [chargerId]);
+  const charger = await req.db.write(async (tx) => {
+    const existing = await tx.get('SELECT id FROM chargers WHERE id = ?', [chargerId]);
     if (!existing) throw notFound('Charger');
-    tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [pricePerKwh, chargerId]);
-    return camelRows(tx.all(
+    await tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [pricePerKwh, chargerId]);
+    return camelRows(await tx.all(
       `SELECT c.id, c.station_id, c.label, c.connector_type, c.power_kw, c.status, c.price_per_kwh,
               s.name AS station_name, s.city AS station_city
          FROM chargers c JOIN stations s ON s.id = c.station_id

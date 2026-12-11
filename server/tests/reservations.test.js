@@ -51,8 +51,8 @@ test('cancelling a future reservation frees the slot, cancels its session and no
   const token = await t.loginCustomer();
   const list = await t.request('GET', '/api/reservations', { token });
   const reservation = list.body.reservations.find((r) => r.status === 'confirmed' && r.startTime > nowLocalIso());
-  await t.db.write((tx) => tx.run(
-    'INSERT OR IGNORE INTO charging_sessions (reservation_id) VALUES (?)', [reservation.id]
+  await t.db.write(async (tx) => await tx.run(
+    'INSERT IGNORE INTO charging_sessions (reservation_id) VALUES (?)', [reservation.id]
   ));
 
   const availability = `/api/availability?stationId=${reservation.stationId}&date=${dateOf(reservation.startTime)}`;
@@ -74,7 +74,7 @@ test('cancelling a future reservation frees the slot, cancels its session and no
   assert.ok(Number.isFinite(Date.parse(saved.cancelledAt)));
   assert.equal(await slotState(), 'free');
 
-  const notifications = t.db.all(
+  const notifications = await t.db.all(
     "SELECT user_id FROM notifications WHERE reservation_id = ? AND type = 'reservation_cancelled'", [reservation.id]
   );
   assert.deepEqual(notifications.map((notification) => notification.user_id), [reservation.userId]);
@@ -112,7 +112,7 @@ test('a confirmed reservation whose start time has passed cannot be cancelled', 
   const list = await t.request('GET', '/api/reservations', { token });
   const [{ userId, chargerId }] = list.body.reservations;
   const now = nowLocalIso();
-  const { lastInsertRowid } = await t.db.write((tx) => tx.run(
+  const { lastInsertRowid } = await t.db.write(async (tx) => await tx.run(
     'INSERT INTO reservations (user_id, charger_id, start_time, end_time) VALUES (?, ?, ?, ?)',
     [userId, chargerId, addMinutes(now, -1), addMinutes(now, 29)]
   ));
@@ -127,16 +127,16 @@ test('a confirmed reservation whose start time has passed cannot be cancelled', 
 const DAY = addDays(todayLocal(), 5);
 const at = (time) => `${DAY}T${time}`;
 
-const chargerId = (stationName, label) =>
-  t.db.get('SELECT c.id FROM chargers c JOIN stations s ON s.id = c.station_id WHERE s.name = ? AND c.label = ?', [stationName, label]).id;
-const parkCharger = (label) => chargerId('VoltFlow Çankaya Park', label);
+const chargerId = async (stationName, label) =>
+  (await t.db.get('SELECT c.id FROM chargers c JOIN stations s ON s.id = c.station_id WHERE s.name = ? AND c.label = ?', [stationName, label])).id;
+const parkCharger = async (label) => chargerId('VoltFlow Çankaya Park', label);
 
 const book = (token, charger, start, end) =>
   t.request('POST', '/api/reservations', { token, body: { chargerId: charger, startTime: at(start), endTime: at(end) } });
 
 test('POST /api/reservations creates a confirmed reservation and a reservation_confirmed notification', async () => {
   const token = await t.loginCustomer();
-  const { status, body } = await book(token, parkCharger('A1'), '08:00', '09:30');
+  const { status, body } = await book(token, await parkCharger('A1'), '08:00', '09:30');
   assert.equal(status, 201);
   assert.equal(body.reservation.status, 'confirmed');
   assert.equal(body.reservation.startTime, at('08:00'));
@@ -147,7 +147,7 @@ test('POST /api/reservations creates a confirmed reservation and a reservation_c
   assert.equal(body.reservation.sessionStatus, 'scheduled');
 
   // Exactly one notification, for the customer who booked.
-  const notifications = t.db.all(
+  const notifications = await t.db.all(
     "SELECT user_id FROM notifications WHERE reservation_id = ? AND type = 'reservation_confirmed'", [body.reservation.id]
   );
   assert.deepEqual(notifications.map((notification) => notification.user_id), [body.reservation.userId]);
@@ -162,7 +162,7 @@ test('POST /api/reservations rejects a start time in the past (400 with field me
   const now = nowLocalIso();
   const { status, body } = await t.request('POST', '/api/reservations', {
     token,
-    body: { chargerId: parkCharger('A1'), startTime: addMinutes(now, -60), endTime: addMinutes(now, 60) },
+    body: { chargerId: await parkCharger('A1'), startTime: addMinutes(now, -60), endTime: addMinutes(now, 60) },
   });
   assert.equal(status, 400);
   assert.equal(body.error.code, 'VALIDATION_ERROR');
@@ -171,7 +171,7 @@ test('POST /api/reservations rejects a start time in the past (400 with field me
 
 test('POST /api/reservations rejects end before start, durations below 30 or above 240 minutes', async () => {
   const token = await t.loginCustomer();
-  const charger = parkCharger('A1');
+  const charger = await parkCharger('A1');
   const wrongTimes = [
     ['12:00', '11:00'], // end before start
     ['12:00', '12:00'], // no length at all
@@ -187,7 +187,7 @@ test('POST /api/reservations rejects end before start, durations below 30 or abo
 
 test('POST /api/reservations rejects invalid input, closed hours, unknown chargers and administrators', async () => {
   const token = await t.loginCustomer();
-  const charger = parkCharger('A1');
+  const charger = await parkCharger('A1');
 
   const empty = await t.request('POST', '/api/reservations', { token, body: {} });
   assert.equal(empty.status, 400);
@@ -205,7 +205,7 @@ test('POST /api/reservations rejects invalid input, closed hours, unknown charge
 test('POST /api/reservations rejects an overlapping reservation on the same charger (409 SLOT_UNAVAILABLE)', async () => {
   const ayse = await t.loginCustomer();
   const can = await t.loginCustomer({ email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password });
-  const charger = parkCharger('A2');
+  const charger = await parkCharger('A2');
   assert.equal((await book(ayse, charger, '10:00', '11:30')).status, 201);
 
   const overlapping = [
@@ -222,13 +222,13 @@ test('POST /api/reservations rejects an overlapping reservation on the same char
   }
 
   // The same time on another charger is fine.
-  assert.equal((await book(can, parkCharger('A3'), '10:00', '11:30')).status, 201);
+  assert.equal((await book(can, await parkCharger('A3'), '10:00', '11:30')).status, 201);
 });
 
 test('the 409 response lists at least 3 alternative slots in error.details.alternatives', async () => {
   // After the test above, Çankaya Park A2 and A3 (both Type2) are booked from 10:00 to 11:30.
   const token = await t.loginCustomer();
-  const { status, body } = await book(token, parkCharger('A2'), '10:00', '11:30');
+  const { status, body } = await book(token, await parkCharger('A2'), '10:00', '11:30');
   assert.equal(status, 409);
 
   const alternatives = body.error.details.alternatives;
@@ -251,7 +251,7 @@ test('the 409 response lists at least 3 alternative slots in error.details.alter
 
 test('back-to-back reservations (end equals next start) are allowed', async () => {
   const token = await t.loginCustomer();
-  const charger = parkCharger('A2');
+  const charger = await parkCharger('A2');
   assert.equal((await book(token, charger, '14:00', '15:00')).status, 201);
   assert.equal((await book(token, charger, '15:00', '16:00')).status, 201); // starts when the first ends
   assert.equal((await book(token, charger, '13:00', '14:00')).status, 201); // ends when the first starts
@@ -260,12 +260,12 @@ test('back-to-back reservations (end equals next start) are allowed', async () =
 test('two simultaneous requests for the same slot: exactly one succeeds', async () => {
   const ayse = await t.loginCustomer();
   const can = await t.loginCustomer({ email: 'can@voltflow.demo', password: DEMO_ACCOUNTS.customer.password });
-  const charger = parkCharger('A3');
+  const charger = await parkCharger('A3');
 
   const responses = await Promise.all([book(ayse, charger, '18:00', '19:00'), book(can, charger, '18:00', '19:00')]);
   assert.deepEqual(responses.map((response) => response.status).sort(), [201, 409]);
 
-  const saved = t.db.all(
+  const saved = await t.db.all(
     "SELECT id FROM reservations WHERE charger_id = ? AND start_time = ? AND status = 'confirmed'", [charger, at('18:00')]
   );
   assert.equal(saved.length, 1);
@@ -275,13 +275,13 @@ test('POST /api/reservations rejects chargers that are in maintenance/offline or
   const token = await t.loginCustomer();
 
   // Teknokent B2 is in maintenance in the demo data.
-  const maintenance = await book(token, chargerId('VoltFlow Teknokent', 'B2'), '10:00', '11:00');
+  const maintenance = await book(token, await chargerId('VoltFlow Teknokent', 'B2'), '10:00', '11:00');
   assert.equal(maintenance.status, 409);
   assert.equal(maintenance.body.error.code, 'SLOT_UNAVAILABLE');
 
   // An administrator blocks Çankaya Park A1 from 19:00 to 21:00.
-  const charger = parkCharger('A1');
-  await t.db.write((tx) => tx.run(
+  const charger = await parkCharger('A1');
+  await t.db.write(async (tx) => await tx.run(
     'INSERT INTO availability_blocks (charger_id, start_time, end_time, reason) VALUES (?, ?, ?, ?)',
     [charger, at('19:00'), at('21:00'), 'Test block']
   ));

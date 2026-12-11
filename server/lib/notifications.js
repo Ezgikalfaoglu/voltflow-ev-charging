@@ -3,10 +3,10 @@
 // e-mail or push message is sent, and the UI must never claim that one was.
 //
 // Call it inside the same db.write(...) as the change it announces, so both succeed or fail
-// together:
-//   await db.write((tx) => {
-//     const { lastInsertRowid } = tx.run('INSERT INTO reservations ...', [...]);
-//     createNotification(tx, { userId, type: 'reservation_confirmed', title, message, reservationId: lastInsertRowid });
+// together (it returns a Promise, so await it):
+//   await db.write(async (tx) => {
+//     const { lastInsertRowid } = await tx.run('INSERT INTO reservations ...', [...]);
+//     await createNotification(tx, { userId, type: 'reservation_confirmed', title, message, reservationId: lastInsertRowid });
 //   });
 import { NOTIFICATION_TYPES } from '../../shared/constants.js';
 

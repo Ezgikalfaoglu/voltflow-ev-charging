@@ -3,27 +3,27 @@
 import { addDays, diffMinutes, nowLocalIso, todayLocal } from '../../shared/time.js';
 import { camelRows } from '../lib/rows.js';
 
-export function getSummary(db) {
+export async function getSummary(db) {
   const today = todayLocal();
   const now = nowLocalIso();
-  const one = (sql, params = []) => db.get(sql, params).value;
+  const one = async (sql, params = []) => (await db.get(sql, params)).value;
   return {
-    customers: one("SELECT COUNT(*) AS value FROM users WHERE role = 'customer'"),
-    stations: one("SELECT COUNT(*) AS value FROM stations WHERE status = 'active'"),
-    chargers: one('SELECT COUNT(*) AS value FROM chargers'),
-    operationalChargers: one("SELECT COUNT(*) AS value FROM chargers WHERE status = 'operational'"),
-    reservationsToday: one("SELECT COUNT(*) AS value FROM reservations WHERE status != 'cancelled' AND substr(start_time, 1, 10) = ?", [today]),
-    upcomingReservations: one("SELECT COUNT(*) AS value FROM reservations WHERE status = 'confirmed' AND start_time > ?", [now]),
-    activeSessions: one("SELECT COUNT(*) AS value FROM charging_sessions WHERE status = 'charging'"),
-    energyKwh: Math.round(one("SELECT COALESCE(SUM(energy_kwh), 0) AS value FROM charging_sessions WHERE status IN ('completed', 'charging')") * 10) / 10,
-    revenue: Math.round(one("SELECT COALESCE(SUM(cost), 0) AS value FROM charging_sessions WHERE status IN ('completed', 'charging')") * 100) / 100,
+    customers: await one("SELECT COUNT(*) AS value FROM users WHERE role = 'customer'"),
+    stations: await one("SELECT COUNT(*) AS value FROM stations WHERE status = 'active'"),
+    chargers: await one('SELECT COUNT(*) AS value FROM chargers'),
+    operationalChargers: await one("SELECT COUNT(*) AS value FROM chargers WHERE status = 'operational'"),
+    reservationsToday: await one("SELECT COUNT(*) AS value FROM reservations WHERE status != 'cancelled' AND LEFT(start_time, 10) = ?", [today]),
+    upcomingReservations: await one("SELECT COUNT(*) AS value FROM reservations WHERE status = 'confirmed' AND start_time > ?", [now]),
+    activeSessions: await one("SELECT COUNT(*) AS value FROM charging_sessions WHERE status = 'charging'"),
+    energyKwh: Math.round((await one("SELECT COALESCE(SUM(energy_kwh), 0) AS value FROM charging_sessions WHERE status IN ('completed', 'charging')")) * 10) / 10,
+    revenue: Math.round((await one("SELECT COALESCE(SUM(cost), 0) AS value FROM charging_sessions WHERE status IN ('completed', 'charging')")) * 100) / 100,
   };
 }
 
 /** Sessions that are charging right now, for the admin dashboard (E7). */
-export function chargingNow(db) {
+export async function chargingNow(db) {
   return camelRows(
-    db.all(
+    await db.all(
       `SELECT cs.id, cs.started_at, cs.energy_kwh, r.end_time AS reservation_end,
               u.name AS customer_name, s.name AS station_name, c.label AS charger_label
          FROM charging_sessions cs
@@ -38,13 +38,13 @@ export function chargingNow(db) {
 }
 
 /** Reservations per day for the last `days` days (cancelled ones excluded). */
-export function reservationsPerDay(db, days = 14) {
+export async function reservationsPerDay(db, days = 14) {
   const from = addDays(todayLocal(), -(days - 1));
   const rows = camelRows(
-    db.all(
-      `SELECT substr(start_time, 1, 10) AS day, COUNT(*) AS count
+    await db.all(
+      `SELECT LEFT(start_time, 10) AS day, COUNT(*) AS count
          FROM reservations
-        WHERE status != 'cancelled' AND substr(start_time, 1, 10) >= ? AND substr(start_time, 1, 10) <= ?
+        WHERE status != 'cancelled' AND LEFT(start_time, 10) >= ? AND LEFT(start_time, 10) <= ?
         GROUP BY day`,
       [from, todayLocal()]
     )
@@ -74,22 +74,22 @@ function daysBetween(from, to) {
  * Energy and revenue come from completed sessions only, so they match what customers paid.
  * Utilisation % = reserved minutes / minutes the charger was open in the range.
  */
-export function usageReport(db, from, to) {
+export async function usageReport(db, from, to) {
   const days = daysBetween(from, to);
   const reservations = camelRows(
-    db.all(
+    await db.all(
       `SELECT r.id, r.charger_id, r.start_time, r.end_time, c.station_id,
               CASE WHEN cs.status = 'completed' THEN cs.energy_kwh ELSE 0 END AS energy_kwh,
               CASE WHEN cs.status = 'completed' THEN cs.cost ELSE 0 END AS revenue
          FROM reservations r
          JOIN chargers c ON c.id = r.charger_id
          LEFT JOIN charging_sessions cs ON cs.reservation_id = r.id
-        WHERE r.status != 'cancelled' AND substr(r.start_time, 1, 10) BETWEEN ? AND ?`,
+        WHERE r.status != 'cancelled' AND LEFT(r.start_time, 10) BETWEEN ? AND ?`,
       [from, to]
     )
   );
   const chargers = camelRows(
-    db.all(
+    await db.all(
       `SELECT c.id, c.label, c.station_id, s.name AS station_name, s.opening_time, s.closing_time
          FROM chargers c JOIN stations s ON s.id = c.station_id
         ORDER BY s.name, c.label`

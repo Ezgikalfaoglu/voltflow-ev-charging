@@ -52,14 +52,15 @@ Day by day tasks per person are in [TASK_DISTRIBUTION.md](TASK_DISTRIBUTION.md).
 
 | Risk | Mitigation |
 | --- | --- |
-| Instructor expects no server | Confirm early; fallback in REQUIREMENTS.md scope note |
+| Instructor expects the lecture stack | Back end follows the week 11-14 lectures: Express, cors, dotenv, nodemon, MySQL through a `DbService` class (see DATABASE.md) |
 | Plagiarism or "I cannot explain my code" | Every developer explains their branch in the demo; commit history stays personal; follow the instructor's AI-disclosure rule |
 | Merge conflicts | Ownership file, check script, feature folders, route registry |
 | Demo data looks stale | `npm run db:reset` before every demo |
 | Time zone mismatch between server and browser | Documented assumption, both run on the demo laptop |
 | A developer falls behind | Slices are mostly independent; PM can reassign a row of the effort table, update `ownership.json` in a PM pull request |
 | The charging engine is late | The charging page and dashboards (E6, E7) work against the seeded sessions until it is merged |
-| Lost database | The file is disposable demo data; `npm run db:reset` recreates it |
+| Lost or broken database | The `voltflow` MySQL database holds only demo data; `npm run db:reset` recreates it |
+| MySQL not running on demo day | Start it before the demo (Workbench service / XAMPP); the server stops with a clear message if it cannot connect; rehearse on the demo laptop |
 
 ## Communication
 

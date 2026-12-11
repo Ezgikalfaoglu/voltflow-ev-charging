@@ -16,8 +16,8 @@ const DEFAULT_LIMIT = 5;
 const MINUTES_PER_DAY = 24 * 60; // a reservation stays on one day, so we never walk further than this
 
 /** The chargers we may suggest: working, same connector, and the requested charger first. */
-function chargersToTry(db, requested) {
-  const usable = listChargersByStation(db, requested.stationId).filter(
+async function chargersToTry(db, requested) {
+  const usable = (await listChargersByStation(db, requested.stationId)).filter(
     (charger) => charger.status === 'operational' && charger.connectorType === requested.connectorType
   );
   const same = usable.filter((charger) => charger.id === requested.id);
@@ -26,11 +26,11 @@ function chargersToTry(db, requested) {
 }
 
 /** The same rules as booking: in the future, inside the opening hours, not blocked, not booked. */
-function canBeBooked(db, station, charger, start, end, now) {
+async function canBeBooked(db, station, charger, start, end, now) {
   if (start <= now) return false;
   if (!isInsideOpeningHours(station, start, end)) return false;
-  if (hasOverlappingBlock(db, charger.id, start, end)) return false;
-  if (hasOverlappingReservation(db, charger.id, start, end)) return false;
+  if (await hasOverlappingBlock(db, charger.id, start, end)) return false;
+  if (await hasOverlappingReservation(db, charger.id, start, end)) return false;
   return true;
 }
 
@@ -38,13 +38,13 @@ function canBeBooked(db, station, charger, start, end, now) {
  * The nearest free windows of the same length as the requested one.
  * Returns [{ chargerId, chargerLabel, start, end }], nearest first, at most `limit` items.
  */
-export function suggestAlternatives(db, chargerId, startTime, endTime, limit = DEFAULT_LIMIT) {
-  const requested = getCharger(db, chargerId);
+export async function suggestAlternatives(db, chargerId, startTime, endTime, limit = DEFAULT_LIMIT) {
+  const requested = await getCharger(db, chargerId);
   if (!requested) return [];
-  const station = getStation(db, requested.stationId);
+  const station = await getStation(db, requested.stationId);
   if (station.status !== 'active') return [];
 
-  const chargers = chargersToTry(db, requested);
+  const chargers = await chargersToTry(db, requested);
   const length = diffMinutes(startTime, endTime);
   const now = nowLocalIso();
   const suggestions = [];
@@ -57,7 +57,7 @@ export function suggestAlternatives(db, chargerId, startTime, endTime, limit = D
       const end = addMinutes(start, length);
       for (const charger of chargers) {
         if (suggestions.length === limit) return suggestions;
-        if (canBeBooked(db, station, charger, start, end, now)) {
+        if (await canBeBooked(db, station, charger, start, end, now)) {
           suggestions.push({ chargerId: charger.id, chargerLabel: charger.label, start, end });
         }
       }

@@ -62,8 +62,8 @@ function parseFilters(query) {
   return { q, city, connector, minPower, sort, available: availabilityValues[0] ?? false };
 }
 
-function chargersWithCurrentAvailability(db, station, chargers, date, now) {
-  const dayGrid = buildDayGrid(db, station, chargers, date);
+async function chargersWithCurrentAvailability(db, station, chargers, date, now) {
+  const dayGrid = await buildDayGrid(db, station, chargers, date);
   const currentTime = now.slice(11, 16);
   if (currentTime < station.openingTime || currentTime >= station.closingTime) {
     return chargers.map((charger) => ({ ...charger, availableNow: false }));
@@ -77,7 +77,7 @@ function chargersWithCurrentAvailability(db, station, chargers, date, now) {
   });
   if (currentGrid.length === 0) return chargers.map((charger) => ({ ...charger, availableNow: false }));
 
-  const activeState = db.all(
+  const activeState = await db.all(
     `SELECT c.id,
             EXISTS (
               SELECT 1 FROM reservations r
@@ -102,17 +102,19 @@ function chargersWithCurrentAvailability(db, station, chargers, date, now) {
   }));
 }
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const filters = parseFilters(req.query);
-  const listed = listActiveStations(req.db, filters);
+  const listed = await listActiveStations(req.db, filters);
   const now = nowLocalIso();
   const today = now.slice(0, 10);
-  let stations = listed.map((station) => {
-    const chargers = listChargersByStation(req.db, station.id);
-    const currentChargers = chargersWithCurrentAvailability(req.db, station, chargers, today, now);
-    const availableNowCount = currentChargers.filter((charger) => charger.availableNow).length;
-    return { ...station, availableNowCount };
-  });
+  let stations = await Promise.all(
+    listed.map(async (station) => {
+      const chargers = await listChargersByStation(req.db, station.id);
+      const currentChargers = await chargersWithCurrentAvailability(req.db, station, chargers, today, now);
+      const availableNowCount = currentChargers.filter((charger) => charger.availableNow).length;
+      return { ...station, availableNowCount };
+    })
+  );
 
   if (filters.available) stations = stations.filter((station) => station.availableNowCount > 0);
   if (filters.sort === 'availability') {
@@ -121,15 +123,15 @@ router.get('/', (req, res) => {
   res.json({ stations });
 });
 
-router.get('/:id', (req, res) => {
+router.get('/:id', async (req, res) => {
   const id = parseId(req.params.id);
-  const station = getStation(req.db, id);
+  const station = await getStation(req.db, id);
   if (!station || station.status !== 'active') throw notFound('Station');
   const now = nowLocalIso();
-  const chargers = chargersWithCurrentAvailability(
+  const chargers = await chargersWithCurrentAvailability(
     req.db,
     station,
-    listChargersByStation(req.db, id),
+    await listChargersByStation(req.db, id),
     now.slice(0, 10),
     now
   );

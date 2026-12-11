@@ -13,16 +13,16 @@ import { suggestAlternatives } from '../services/reservations/suggestAlternative
 
 const router = Router();
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const stationId = parseId(req.query.stationId, 'stationId');
   const date = req.query.date ?? todayLocal();
   if (typeof date !== 'string' || !isValidLocalIso(`${date}T00:00`)) {
     throw badRequest('Choose a valid date.', { date: 'Use the format YYYY-MM-DD.' });
   }
-  const station = getStation(req.db, stationId);
+  const station = await getStation(req.db, stationId);
   if (!station || station.status !== 'active') throw notFound('Station');
 
-  const chargers = buildDayGrid(req.db, station, listChargersByStation(req.db, stationId), date);
+  const chargers = await buildDayGrid(req.db, station, await listChargersByStation(req.db, stationId), date);
   res.json({
     stationId,
     date,
@@ -34,15 +34,15 @@ router.get('/', (req, res) => {
 });
 
 // Example: GET /api/availability/suggestions?chargerId=1&start=2026-12-08T09:00&end=2026-12-08T10:00
-router.get('/suggestions', (req, res) => {
+router.get('/suggestions', async (req, res) => {
   const chargerId = parseId(req.query.chargerId, 'chargerId');
   const { start, end } = req.query;
 
   // The requested time must follow the same rules as a reservation (rules.js).
   assertValid(checkReservationTimes(start, end, nowLocalIso()));
-  if (!getCharger(req.db, chargerId)) throw notFound('Charger');
+  if (!(await getCharger(req.db, chargerId))) throw notFound('Charger');
 
-  res.json({ suggestions: suggestAlternatives(req.db, chargerId, start, end) });
+  res.json({ suggestions: await suggestAlternatives(req.db, chargerId, start, end) });
 });
 
 export default router;

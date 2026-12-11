@@ -93,7 +93,7 @@ test('register never lets the client choose the role (always "customer")', async
   });
   assert.equal(status, 201);
   assert.equal(body.user.role, 'customer');
-  assert.equal(t.db.get('SELECT role FROM users WHERE email = ?', ['would-be-admin@example.com']).role, 'customer');
+  assert.equal((await t.db.get('SELECT role FROM users WHERE email = ?', ['would-be-admin@example.com'])).role, 'customer');
 });
 
 test('registered password is stored as a bcrypt hash, not as plain text', async () => {
@@ -101,7 +101,7 @@ test('registered password is stored as a bcrypt hash, not as plain text', async 
   await t.request('POST', '/api/auth/register', {
     body: { name: 'Hashed Customer', email: 'hashed.customer@example.com', password },
   });
-  const user = t.db.get('SELECT password_hash FROM users WHERE email = ?', ['hashed.customer@example.com']);
+  const user = await t.db.get('SELECT password_hash FROM users WHERE email = ?', ['hashed.customer@example.com']);
   assert.notEqual(user.password_hash, password);
   assert.equal(await bcrypt.compare(password, user.password_hash), true);
 });

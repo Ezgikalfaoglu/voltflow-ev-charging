@@ -3,7 +3,7 @@
 ## Overview
 
 ```
-Browser (React SPA)  --HTTP/JSON-->  Express API  --SQL-->  sql.js (in memory)  --atomic write-->  data/voltflow.db
+Browser (React SPA)  --HTTP/JSON (/api)-->  Express API  --SQL (mysql2)-->  MySQL 8 server, database "voltflow"
 ```
 
 In development Vite serves the SPA on port 5173 and proxies `/api` to Express on 3001. In production (`npm run build && npm start`) Express serves the built SPA from `dist/` and the API from the same port, so there is no CORS to configure.
@@ -18,20 +18,23 @@ In development Vite serves the SPA on port 5173 and proxies `/api` to Express on
 
 ## Back end
 
-* `server/app.js` builds the Express app (`createApp`), used by `index.js` and by the tests (which start it on a random port with a temporary database).
+* `server/app.js` builds the Express app (`createApp`), used by `index.js` and by the tests (which start it on a random port with their own temporary MySQL database).
 * `server/routes/index.js` is the single place that mounts routers and applies `requireAuth` and `requireRole('admin')`. A new admin route cannot forget the role check because it is applied to the whole prefix.
 * SQL lives in `server/queries/`; all values are passed as parameters (`?`). String concatenation of user input into SQL is not allowed.
 * Errors use one JSON shape (see [API_CONTRACTS.md](API_CONTRACTS.md)). Handlers `throw` an `ApiError` and the error middleware formats it.
 
 ## Database layer
 
-`sql.js` runs SQLite in memory. `server/db/database.js` makes it safe to persist:
+The data lives in MySQL. `server/dbService.js` follows the structure from the lectures (a `DbService` class, one shared instance from `getDbServiceInstance()`, settings from `.env` through `dotenv`, every query wrapped in a Promise) and adds what a multi-user booking system needs:
 
-1. **Serialised writes.** `db.write(fn)` queues transactions; two requests can never interleave inside a transaction. This is also what makes "no overlapping reservations" reliable: the overlap check and the insert happen inside one `db.write`.
-2. **Atomic save.** After a committed write the database is exported to `voltflow.db.tmp` and renamed over `voltflow.db`. A crash leaves either the old or the new file, never half a file.
-3. **Lock file.** `voltflow.db.lock` holds the PID of the running server. A second server on the same file refuses to start, so two processes cannot overwrite each other.
-4. Foreign keys are switched on again after every `export()` (sql.js resets the pragma).
-5. `SCHEMA_VERSION` in `server/db/init.js` detects an outdated file and tells you to run `npm run db:reset`.
+1. **Transactions.** `db.write(async (tx) => ...)` runs its function between `START TRANSACTION` and `COMMIT`; if anything throws, `ROLLBACK` undoes every statement. A reservation, its charging session and its notification are therefore saved together or not at all.
+2. **Serialised writes.** Writes from the server are queued and run one after another. This is what makes "no overlapping reservations" reliable: the overlap check and the INSERT happen inside one `db.write`, and no other booking can slip in between.
+3. **Connection pool.** Reads (`db.all`, `db.get`) use a pool of up to 10 MySQL connections, so many pages can load at the same time.
+4. **InnoDB constraints.** Foreign keys, UNIQUE keys and CHECK constraints in `server/db/schema.sql` protect the data even if a bug slips through validation.
+5. **Clear start-up errors.** If MySQL is not running or the password is wrong, the server stops with a message that says what to do (see DATABASE.md, Troubleshooting).
+6. `SCHEMA_VERSION` in `server/db/init.js` (stored in the `schema_meta` table) detects an outdated database and tells you to run `npm run db:reset`.
+
+The server creates the database, the tables and the demo data itself on the first start (`CREATE DATABASE IF NOT EXISTS`, then `schema.sql`, then `seed.js`), so nobody has to run SQL by hand.
 
 ## Time model
 

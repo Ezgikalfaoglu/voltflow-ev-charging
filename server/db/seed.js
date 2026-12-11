@@ -107,11 +107,11 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
   slotStart.setMinutes(slotStart.getMinutes() < 30 ? 0 : 30);
   const liveStart = toLocalIso(slotStart);
 
-  await db.write((tx) => {
+  await db.write(async (tx) => {
     // ---- users --------------------------------------------------------------------------
     const userIds = {};
     for (const u of USERS) {
-      const { lastInsertRowid } = tx.run(
+      const { lastInsertRowid } = await tx.run(
         `INSERT INTO users (name, email, password_hash, role, phone, vehicle_model, vehicle_connector, battery_kwh)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [u.name, u.email, u.role === 'admin' ? hashes.admin : hashes.customer, u.role, u.phone, u.vehicle ?? null, u.connector ?? null, u.battery ?? 60]
@@ -121,59 +121,59 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
 
     // ---- stations and chargers ----------------------------------------------------------
     const chargers = []; // { id, stationId, label, power, price, status }
-    STATIONS.forEach((s) => {
-      const { lastInsertRowid: stationId } = tx.run(
+    for (const s of STATIONS) {
+      const { lastInsertRowid: stationId } = await tx.run(
         `INSERT INTO stations (name, address, city, latitude, longitude, description, amenities, opening_time, closing_time)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [s.name, s.address, s.city, s.lat, s.lon, s.description, s.amenities, s.open, s.close]
       );
       for (const [label, connector, power, price, status = 'operational'] of s.chargers) {
-        const { lastInsertRowid: id } = tx.run(
+        const { lastInsertRowid: id } = await tx.run(
           'INSERT INTO chargers (station_id, label, connector_type, power_kw, status, price_per_kwh) VALUES (?, ?, ?, ?, ?, ?)',
           [stationId, label, connector, power, status, price]
         );
         chargers.push({ id, stationId, label, power, price, status });
       }
-    });
-    const byName = (stationIndex, label) => {
-      const stationId = tx.get('SELECT id FROM stations WHERE name = ?', [STATIONS[stationIndex].name]).id;
+    }
+    const byName = async (stationIndex, label) => {
+      const stationId = (await tx.get('SELECT id FROM stations WHERE name = ?', [STATIONS[stationIndex].name])).id;
       return chargers.find((c) => c.stationId === stationId && c.label === label);
     };
 
-    const addReservation = (userId, charger, start, end, status = 'confirmed') =>
-      tx.run(
+    const addReservation = async (userId, charger, start, end, status = 'confirmed') =>
+      (await tx.run(
         'INSERT INTO reservations (user_id, charger_id, start_time, end_time, status, cancelled_at) VALUES (?, ?, ?, ?, ?, ?)',
         [userId, charger.id, start, end, status, status === 'cancelled' ? utcStamp(now) : null]
-      ).lastInsertRowid;
+      )).lastInsertRowid;
 
     // ---- the live demo session (simulated charging in progress) -------------------------
-    const hub1 = byName(0, 'A1');
+    const hub1 = await byName(0, 'A1');
     const liveEnd = addMinutes(liveStart, 60);
-    const liveRes = addReservation(userIds.ayse, hub1, liveStart, liveEnd);
+    const liveRes = await addReservation(userIds.ayse, hub1, liveStart, liveEnd);
     const elapsedH = Math.max(0, (nowMin - slotStart) / 3_600_000);
     const liveKwh = round1(Math.min(hub1.power, 100) * elapsedH * 0.8);
     const liveProgress = Math.min(95, Math.round((liveKwh / (60 * 0.58)) * 100));
-    tx.run(
+    await tx.run(
       `INSERT INTO charging_sessions (reservation_id, status, start_soc, target_soc, started_at, energy_kwh, price_per_kwh, cost, progress_pct)
        VALUES (?, 'charging', 22, 80, ?, ?, ?, ?, ?)`,
       [liveRes, liveStart, liveKwh, hub1.price, round2(liveKwh * hub1.price), liveProgress]
     );
 
     // ---- upcoming reservations (the conflict demo lives on Kızılay Hub A1 / A2) ---------
-    const hub2 = byName(0, 'A2');
-    const hubB1 = byName(0, 'B1');
-    const tekno1 = byName(2, 'A1');
-    const upcomingAyse = addReservation(userIds.ayse, hub2, at(1, '18:00'), at(1, '19:00'));
-    addReservation(userIds.can, hub1, at(1, '09:00'), at(1, '10:30'));
-    addReservation(userIds.elif, hub1, at(1, '10:30'), at(1, '12:00'));
-    addReservation(userIds.mert, hub1, at(1, '14:00'), at(1, '15:00'));
-    addReservation(userIds.mert, hub2, at(1, '09:00'), at(1, '12:00'));
-    const upcomingAyse2 = addReservation(userIds.ayse, tekno1, at(2, '08:00'), at(2, '09:00'));
-    addReservation(userIds.elif, hub1, at(1, '16:00'), at(1, '17:00'), 'cancelled'); // frees a slot
-    const cancelledAyse = addReservation(userIds.ayse, byName(1, 'A1'), at(1, '12:00'), at(1, '13:00'), 'cancelled');
+    const hub2 = await byName(0, 'A2');
+    const hubB1 = await byName(0, 'B1');
+    const tekno1 = await byName(2, 'A1');
+    const upcomingAyse = await addReservation(userIds.ayse, hub2, at(1, '18:00'), at(1, '19:00'));
+    await addReservation(userIds.can, hub1, at(1, '09:00'), at(1, '10:30'));
+    await addReservation(userIds.elif, hub1, at(1, '10:30'), at(1, '12:00'));
+    await addReservation(userIds.mert, hub1, at(1, '14:00'), at(1, '15:00'));
+    await addReservation(userIds.mert, hub2, at(1, '09:00'), at(1, '12:00'));
+    const upcomingAyse2 = await addReservation(userIds.ayse, tekno1, at(2, '08:00'), at(2, '09:00'));
+    await addReservation(userIds.elif, hub1, at(1, '16:00'), at(1, '17:00'), 'cancelled'); // frees a slot
+    const cancelledAyse = await addReservation(userIds.ayse, await byName(1, 'A1'), at(1, '12:00'), at(1, '13:00'), 'cancelled');
 
     // ---- admin availability block -------------------------------------------------------
-    tx.run('INSERT INTO availability_blocks (charger_id, start_time, end_time, reason, created_by) VALUES (?, ?, ?, ?, ?)', [
+    await tx.run('INSERT INTO availability_blocks (charger_id, start_time, end_time, reason, created_by) VALUES (?, ?, ?, ?, ?)', [
       hubB1.id, at(1, '13:00'), at(1, '15:00'), 'Scheduled maintenance', userIds.admin,
     ]);
 
@@ -203,8 +203,8 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
         const targetSoc = 70 + Math.floor(rand() * 26);
         const wanted = (batteryOf[who] * (targetSoc - startSoc)) / 100;
         const energy = round1(Math.min(wanted, Math.min(charger.power, 120) * 0.7 * (duration / 60)));
-        const resId = addReservation(userIds[who], charger, start, end, 'completed');
-        tx.run(
+        const resId = await addReservation(userIds[who], charger, start, end, 'completed');
+        await tx.run(
           `INSERT INTO charging_sessions (reservation_id, status, start_soc, target_soc, started_at, ended_at, energy_kwh, price_per_kwh, cost, progress_pct)
            VALUES (?, 'completed', ?, ?, ?, ?, ?, ?, ?, 100)`,
           [resId, startSoc, targetSoc, start, end, energy, charger.price, round2(energy * charger.price)]
@@ -214,20 +214,20 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
     }
 
     // ---- notifications ------------------------------------------------------------------
-    const note = (userId, type, title, message, minutesAgo, isRead = 0, reservationId = null) =>
-      tx.run(
+    const note = async (userId, type, title, message, minutesAgo, isRead = 0, reservationId = null) =>
+      await tx.run(
         'INSERT INTO notifications (user_id, type, title, message, is_read, reservation_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [userId, type, title, message, isRead, reservationId, utcStamp(new Date(now.getTime() - minutesAgo * 60_000))]
       );
-    note(userIds.ayse, 'reservation_confirmed', 'Reservation confirmed', 'Your slot at VoltFlow Kızılay Hub (A2) tomorrow 18:00 is confirmed.', 25, 0, upcomingAyse);
-    note(userIds.ayse, 'reservation_reminder', 'Upcoming reservation', 'Reminder: VoltFlow Teknokent (A1) the day after tomorrow at 08:00.', 90, 0, upcomingAyse2);
-    note(userIds.ayse, 'slot_available', 'A slot opened up', 'Kızılay Hub A1 is free again tomorrow 16:00 to 17:00 after a cancellation.', 180, 0);
-    note(userIds.ayse, 'reservation_cancelled', 'Reservation cancelled', 'Your reservation at VoltFlow Çankaya Park (A1) was cancelled.', 600, 1, cancelledAyse);
+    await note(userIds.ayse, 'reservation_confirmed', 'Reservation confirmed', 'Your slot at VoltFlow Kızılay Hub (A2) tomorrow 18:00 is confirmed.', 25, 0, upcomingAyse);
+    await note(userIds.ayse, 'reservation_reminder', 'Upcoming reservation', 'Reminder: VoltFlow Teknokent (A1) the day after tomorrow at 08:00.', 90, 0, upcomingAyse2);
+    await note(userIds.ayse, 'slot_available', 'A slot opened up', 'Kızılay Hub A1 is free again tomorrow 16:00 to 17:00 after a cancellation.', 180, 0);
+    await note(userIds.ayse, 'reservation_cancelled', 'Reservation cancelled', 'Your reservation at VoltFlow Çankaya Park (A1) was cancelled.', 600, 1, cancelledAyse);
     if (lastCompleted) {
-      note(userIds.ayse, 'session_completed', 'Charging completed (simulation)', `Your simulated session finished: ${lastCompleted.energy} kWh, ${lastCompleted.cost.toFixed(2)} EUR.`, 2880, 1, lastCompleted.resId);
+      await note(userIds.ayse, 'session_completed', 'Charging completed (simulation)', `Your simulated session finished: ${lastCompleted.energy} kWh, ${lastCompleted.cost.toFixed(2)} EUR.`, 2880, 1, lastCompleted.resId);
     }
-    note(userIds.can, 'reservation_confirmed', 'Reservation confirmed', 'Your slot at VoltFlow Kızılay Hub (A1) tomorrow 09:00 is confirmed.', 300, 0);
-    note(userIds.elif, 'reservation_confirmed', 'Reservation confirmed', 'Your slot at VoltFlow Kızılay Hub (A1) tomorrow 10:30 is confirmed.', 420, 1);
-    note(userIds.admin, 'system', 'Welcome to VoltFlow admin', 'Review stations, chargers, prices and usage statistics from the sidebar.', 60, 0);
+    await note(userIds.can, 'reservation_confirmed', 'Reservation confirmed', 'Your slot at VoltFlow Kızılay Hub (A1) tomorrow 09:00 is confirmed.', 300, 0);
+    await note(userIds.elif, 'reservation_confirmed', 'Reservation confirmed', 'Your slot at VoltFlow Kızılay Hub (A1) tomorrow 10:30 is confirmed.', 420, 1);
+    await note(userIds.admin, 'system', 'Welcome to VoltFlow admin', 'Review stations, chargers, prices and usage statistics from the sidebar.', 60, 0);
   });
 }

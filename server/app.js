@@ -1,27 +1,23 @@
 // Express application factory. OWNER: PM.
-// Kept separate from index.js so automated tests can start a private server with a temporary database.
+// Kept separate from index.js so automated tests can start a private server with their own
+// MySQL database. Same building blocks as in the lectures: express, cors, express.json and a
+// DbService instance for MySQL.
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { config, rootDir } from './config.js';
-import { Database } from './db/database.js';
-import { ensureDatabase } from './db/init.js';
+import cors from 'cors';
+import { config, dbSettings, rootDir } from './config.js';
+import { openDatabase } from './db/init.js';
 import { authenticate, loadJwtSecret } from './lib/auth.js';
 import { apiNotFoundHandler, errorMiddleware } from './lib/errors.js';
 import { registerRoutes } from './routes/index.js';
 
-export async function createApp({ dbPath = config.dbPath, jwtSecret, seed = true, serveStatic = false } = {}) {
-  const db = await Database.open(dbPath);
-  try {
-    await ensureDatabase(db, { seed });
-  } catch (err) {
-    await db.close();
-    throw err;
-  }
+export async function createApp({ database = dbSettings, jwtSecret, seed = true, serveStatic = false } = {}) {
+  const db = await openDatabase(database, { seed });
 
   const app = express();
   app.disable('x-powered-by');
-  app.locals.jwtSecret = jwtSecret || loadJwtSecret(config.jwtSecret, dbPath ? path.dirname(dbPath) : null);
+  app.locals.jwtSecret = jwtSecret || loadJwtSecret(config.jwtSecret, config.secretDir);
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -30,7 +26,12 @@ export async function createApp({ dbPath = config.dbPath, jwtSecret, seed = true
     req.db = db;
     next();
   });
+  // The React dev server (Vite) forwards /api to this server, so the browser normally never makes
+  // a cross-origin call. cors() still allows the dev server origin, e.g. for a page opened from
+  // another port, as in the lecture setup.
+  app.use(cors({ origin: config.clientOrigin }));
   app.use(express.json({ limit: '100kb' }));
+  app.use(express.urlencoded({ extended: false }));
   app.use('/api', authenticate);
 
   app.get('/api/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));

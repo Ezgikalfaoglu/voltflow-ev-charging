@@ -68,14 +68,14 @@ test('a user cannot read or delete another user\'s notification (404)', async ()
   assert.equal(read.body.error.code, 'NOT_FOUND');
   const removed = await t.request('DELETE', `/api/notifications/${owned.id}`, { token: otherToken });
   assert.equal(removed.status, 404);
-  assert.ok(t.db.get('SELECT id FROM notifications WHERE id = ?', [owned.id]));
+  assert.ok(await t.db.get('SELECT id FROM notifications WHERE id = ?', [owned.id]));
 });
 
 test('DELETE /api/notifications/:id removes an owned notification and updates the unread count', async () => {
   const token = await t.loginCustomer();
-  const customerId = t.db.get('SELECT id FROM users WHERE email = ?', ['ayse@voltflow.demo']).id;
-  const { lastInsertRowid: notificationId } = await t.db.write((tx) =>
-    tx.run('INSERT INTO notifications (user_id, type, title, message) VALUES (?, ?, ?, ?)', [customerId, 'system', 'Delete test', 'Temporary unread notification'])
+  const customerId = (await t.db.get('SELECT id FROM users WHERE email = ?', ['ayse@voltflow.demo'])).id;
+  const { lastInsertRowid: notificationId } = await t.db.write(async (tx) =>
+    await tx.run('INSERT INTO notifications (user_id, type, title, message) VALUES (?, ?, ?, ?)', [customerId, 'system', 'Delete test', 'Temporary unread notification'])
   );
   const before = (await t.request('GET', '/api/notifications/unread-count', { token })).body.count;
   const { status, body } = await t.request('DELETE', `/api/notifications/${notificationId}`, { token });
@@ -116,28 +116,28 @@ test('notification mutations return 404 for a missing id and 400 for malformed i
 
 test('reminder job creates one reservation_reminder notification per upcoming reservation (no duplicates)', async () => {
   const now = '2030-06-15T10:00';
-  const customerId = t.db.get("SELECT id FROM users WHERE role = 'customer' ORDER BY id LIMIT 1").id;
-  const chargerId = t.db.get('SELECT id FROM chargers ORDER BY id LIMIT 1').id;
-  const reservationIds = await t.db.write((tx) => {
-    const addReservation = (startTime, status = 'confirmed') => tx.run(
+  const customerId = (await t.db.get("SELECT id FROM users WHERE role = 'customer' ORDER BY id LIMIT 1")).id;
+  const chargerId = (await t.db.get('SELECT id FROM chargers ORDER BY id LIMIT 1')).id;
+  const reservationIds = await t.db.write(async (tx) => {
+    const addReservation = async (startTime, status = 'confirmed') => (await tx.run(
       'INSERT INTO reservations (user_id, charger_id, start_time, end_time, status) VALUES (?, ?, ?, ?, ?)',
       [customerId, chargerId, startTime, `${startTime.slice(0, 11)}${String(Number(startTime.slice(11, 13)) + 1).padStart(2, '0')}:${startTime.slice(14)}`, status]
-    ).lastInsertRowid;
+    )).lastInsertRowid;
     return {
-      soon: addReservation('2030-06-15T12:00'),
-      atBoundary: addReservation('2030-06-16T10:00'),
-      tooLate: addReservation('2030-06-16T10:01'),
-      cancelled: addReservation('2030-06-15T13:00', 'cancelled'),
-      startsNow: addReservation(now),
+      soon: await addReservation('2030-06-15T12:00'),
+      atBoundary: await addReservation('2030-06-16T10:00'),
+      tooLate: await addReservation('2030-06-16T10:01'),
+      cancelled: await addReservation('2030-06-15T13:00', 'cancelled'),
+      startsNow: await addReservation(now),
     };
   });
 
   const generated = await Promise.all([
-    createUpcomingReservationReminders(t.db, now),
-    createUpcomingReservationReminders(t.db, now),
+    await createUpcomingReservationReminders(t.db, now),
+    await createUpcomingReservationReminders(t.db, now),
   ]);
   assert.deepEqual([...generated].sort(), [0, 2]);
-  const reminders = t.db.all(
+  const reminders = await t.db.all(
     "SELECT reservation_id, user_id, type, title, message FROM notifications WHERE type = 'reservation_reminder' AND reservation_id IN (?, ?, ?, ?, ?) ORDER BY reservation_id",
     Object.values(reservationIds)
   );

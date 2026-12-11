@@ -31,8 +31,8 @@ import { suggestAlternatives } from './suggestAlternatives.js';
  * 409 for a slot that cannot be booked. The page reacts to the code SLOT_UNAVAILABLE and shows
  * the alternatives from error.details.alternatives.
  */
-function slotUnavailable(db, message, chargerId, startTime, endTime) {
-  const alternatives = suggestAlternatives(db, chargerId, startTime, endTime);
+async function slotUnavailable(db, message, chargerId, startTime, endTime) {
+  const alternatives = await suggestAlternatives(db, chargerId, startTime, endTime);
   return conflict(message, { alternatives }, 'SLOT_UNAVAILABLE');
 }
 
@@ -46,11 +46,11 @@ export async function createReservation(db, user, body) {
   if (!Number.isInteger(chargerId) || chargerId < 1) errors.chargerId = 'Choose a charger.';
   assertValid(errors);
 
-  const reservationId = await db.write((tx) => {
+  const reservationId = await db.write(async (tx) => {
     // 3. and 4. The charger must exist and its station must be active.
-    const charger = getCharger(tx, chargerId);
+    const charger = await getCharger(tx, chargerId);
     if (!charger) throw notFound('Charger');
-    const station = getStation(tx, charger.stationId);
+    const station = await getStation(tx, charger.stationId);
     if (station.status !== 'active') throw conflict('This station is not open for bookings.');
 
     // 5. Inside the opening hours.
@@ -62,14 +62,14 @@ export async function createReservation(db, user, body) {
 
     // 6. The slot must be bookable. If it is not, the answer includes the nearest free alternatives.
     const refuse = (message) => slotUnavailable(tx, message, chargerId, startTime, endTime);
-    if (charger.status !== 'operational') throw refuse(`Charger ${charger.label} is out of service.`);
-    if (hasOverlappingBlock(tx, chargerId, startTime, endTime)) throw refuse('The operator has blocked this charger for that time.');
-    if (hasOverlappingReservation(tx, chargerId, startTime, endTime)) throw refuse('That time is already booked on this charger.');
+    if (charger.status !== 'operational') throw await refuse(`Charger ${charger.label} is out of service.`);
+    if (await hasOverlappingBlock(tx, chargerId, startTime, endTime)) throw await refuse('The operator has blocked this charger for that time.');
+    if (await hasOverlappingReservation(tx, chargerId, startTime, endTime)) throw await refuse('That time is already booked on this charger.');
 
     // Everything is fine: save the reservation, its charging session and the notification together.
-    const id = insertReservation(tx, { userId: user.id, chargerId, startTime, endTime });
-    insertScheduledSession(tx, id);
-    createNotification(tx, {
+    const id = await insertReservation(tx, { userId: user.id, chargerId, startTime, endTime });
+    await insertScheduledSession(tx, id);
+    await createNotification(tx, {
       userId: user.id,
       type: 'reservation_confirmed',
       title: 'Reservation confirmed',
@@ -79,5 +79,5 @@ export async function createReservation(db, user, body) {
     return id;
   });
 
-  return getReservation(db, reservationId);
+  return await getReservation(db, reservationId);
 }

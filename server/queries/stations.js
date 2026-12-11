@@ -13,10 +13,11 @@ const STATION_LIST_SQL = `
     FROM stations s
     LEFT JOIN chargers c ON c.station_id = s.id`;
 
+// Text columns use MySQL's case-insensitive utf8mb4 collation, so ORDER BY name ignores letter case.
 const LIST_ORDER_BY = {
-  name: 's.name COLLATE NOCASE ASC, s.city COLLATE NOCASE ASC',
-  power: 'max_power_kw DESC, s.name COLLATE NOCASE ASC',
-  price: 'min_price ASC, s.name COLLATE NOCASE ASC',
+  name: 's.name ASC, s.city ASC',
+  power: 'max_power_kw DESC, s.name ASC',
+  price: 'min_price ASC, s.name ASC',
 };
 
 function normalizeSearchText(value) {
@@ -35,12 +36,12 @@ function shapeStation(row) {
 }
 
 /** Active stations for customers (public), filtered using only parameterized values. */
-export function listActiveStations(db, { q, city, connector, minPower, sort } = {}) {
+export async function listActiveStations(db, { q, city, connector, minPower, sort } = {}) {
   const conditions = ["s.status = 'active'"];
   const params = [];
 
   if (city) {
-    conditions.push('s.city = ? COLLATE NOCASE');
+    conditions.push('s.city = ?'); // case-insensitive collation
     params.push(city);
   }
   if (connector || minPower !== undefined) {
@@ -59,10 +60,9 @@ export function listActiveStations(db, { q, city, connector, minPower, sort } = 
     )`);
   }
 
-  const orderBy = LIST_ORDER_BY[sort] ?? 's.city COLLATE NOCASE ASC, s.name COLLATE NOCASE ASC';
-  let stations = db
-    .all(`${STATION_LIST_SQL} WHERE ${conditions.join(' AND ')} GROUP BY s.id ORDER BY ${orderBy}`, params)
-    .map(shapeStation);
+  const orderBy = LIST_ORDER_BY[sort] ?? 's.city ASC, s.name ASC';
+  const rows = await db.all(`${STATION_LIST_SQL} WHERE ${conditions.join(' AND ')} GROUP BY s.id ORDER BY ${orderBy}`, params);
+  let stations = rows.map(shapeStation);
 
   if (q) {
     const needle = normalizeSearchText(q);
@@ -74,16 +74,16 @@ export function listActiveStations(db, { q, city, connector, minPower, sort } = 
 }
 
 /** Every station, including inactive ones (admin screens). */
-export function listAllStations(db) {
-  return db.all(`${STATION_LIST_SQL} GROUP BY s.id ORDER BY s.city, s.name`).map(shapeStation);
+export async function listAllStations(db) {
+  return (await db.all(`${STATION_LIST_SQL} GROUP BY s.id ORDER BY s.city, s.name`)).map(shapeStation);
 }
 
-export function getStation(db, id) {
-  const row = db.get(`${STATION_LIST_SQL} WHERE s.id = ? GROUP BY s.id`, [id]);
+export async function getStation(db, id) {
+  const row = await db.get(`${STATION_LIST_SQL} WHERE s.id = ? GROUP BY s.id`, [id]);
   return row ? shapeStation(row) : null;
 }
 
-export const listChargersByStation = (db, stationId) =>
-  camelRows(db.all('SELECT * FROM chargers WHERE station_id = ? ORDER BY label', [stationId]));
+export const listChargersByStation = async (db, stationId) =>
+  camelRows(await db.all('SELECT * FROM chargers WHERE station_id = ? ORDER BY label', [stationId]));
 
-export const getCharger = (db, id) => camelRow(db.get('SELECT * FROM chargers WHERE id = ?', [id]));
+export const getCharger = async (db, id) => camelRow(await db.get('SELECT * FROM chargers WHERE id = ?', [id]));

@@ -84,14 +84,14 @@ test('a forged or expired token gets 401 TOKEN_INVALID on protected routes but p
 });
 
 test('a customer cannot read another customer\'s reservation or session', async () => {
-  const other = t.db.get(
+  const other = await t.db.get(
     "SELECT r.id FROM reservations r JOIN users u ON u.id = r.user_id WHERE u.email = 'can@voltflow.demo' LIMIT 1"
   );
   const { status, body } = await t.request('GET', `/api/reservations/${other.id}`, { token: customerToken });
   assert.equal(status, 403);
   assert.equal(body.error.code, 'FORBIDDEN');
 
-  const otherSession = t.db.get(
+  const otherSession = await t.db.get(
     "SELECT cs.id FROM charging_sessions cs JOIN reservations r ON r.id = cs.reservation_id JOIN users u ON u.id = r.user_id WHERE u.email = 'can@voltflow.demo' LIMIT 1"
   );
   const s = await t.request('GET', `/api/sessions/${otherSession.id}`, { token: customerToken });
@@ -104,8 +104,8 @@ test('unknown API routes answer with the standard JSON error', async () => {
   assert.equal(body.error.code, 'NOT_FOUND');
 });
 
-test('demo accounts exist for both roles', () => {
+test('demo accounts exist for both roles', async () => {
   assert.equal(DEMO_ACCOUNTS.admin.email, 'admin@voltflow.demo');
-  assert.equal(t.db.get("SELECT role FROM users WHERE email = ?", [DEMO_ACCOUNTS.admin.email]).role, 'admin');
-  assert.equal(t.db.get("SELECT role FROM users WHERE email = ?", [DEMO_ACCOUNTS.customer.email]).role, 'customer');
+  assert.equal((await t.db.get("SELECT role FROM users WHERE email = ?", [DEMO_ACCOUNTS.admin.email])).role, 'admin');
+  assert.equal((await t.db.get("SELECT role FROM users WHERE email = ?", [DEMO_ACCOUNTS.customer.email])).role, 'customer');
 });

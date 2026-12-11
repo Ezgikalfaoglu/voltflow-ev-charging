@@ -2,7 +2,7 @@
 node_modules/
 dist/
 
-# Local database and runtime files (never commit these)
+# Local runtime files (never commit these). The data itself lives in MySQL.
 data/*.db
 data/*.db.tmp
 data/*.lock

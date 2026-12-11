@@ -14,8 +14,8 @@ export async function changeReservationStatus(db, id, status) {
   if (!TARGETS.includes(status)) {
     throw badRequest('Unknown status.', { status: 'Use cancelled or completed.' });
   }
-  await db.write((tx) => {
-    const current = getReservation(tx, id);
+  await db.write(async (tx) => {
+    const current = await getReservation(tx, id);
     if (!current) throw notFound('Reservation');
     if (current.status !== 'confirmed') {
       throw conflict(`This reservation is already ${current.status}.`);
@@ -25,12 +25,12 @@ export async function changeReservationStatus(db, id, status) {
 
     if (status === 'cancelled') {
       if (current.startTime <= now) throw conflict('Only reservations that have not started can be cancelled.');
-      tx.run("UPDATE reservations SET status = 'cancelled', cancelled_at = ? WHERE id = ?", [stamp, id]);
-      tx.run(
+      await tx.run("UPDATE reservations SET status = 'cancelled', cancelled_at = ? WHERE id = ?", [stamp, id]);
+      await tx.run(
         "UPDATE charging_sessions SET status = 'cancelled', updated_at = ? WHERE reservation_id = ? AND status = 'scheduled'",
         [stamp, id]
       );
-      createNotification(tx, {
+      await createNotification(tx, {
         userId: current.userId,
         type: 'reservation_cancelled',
         title: 'Reservation cancelled by the operator',
@@ -39,8 +39,8 @@ export async function changeReservationStatus(db, id, status) {
       });
     } else {
       if (current.startTime > now) throw conflict('Only reservations that have started can be marked as completed.');
-      tx.run("UPDATE reservations SET status = 'completed' WHERE id = ?", [id]);
+      await tx.run("UPDATE reservations SET status = 'completed' WHERE id = ?", [id]);
     }
   });
-  return getReservation(db, id);
+  return await getReservation(db, id);
 }

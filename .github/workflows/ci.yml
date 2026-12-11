@@ -9,6 +9,25 @@ on:
 jobs:
   CI:
     runs-on: ubuntu-latest
+    # The tests run against a real MySQL 8 server, like the one on your computer.
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ci-root-password
+      DB_NAME: voltflow_ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,6 +37,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: Create the database with demo data
+        run: npm run db:init
       - run: npm test
       - run: npm run build
       - name: Ownership check

@@ -1,28 +1,37 @@
-// Test helper: starts the real Express app on a random port with a temporary database file.
+// Test helper: starts the real Express app on a random port with its own MySQL database.
 // OWNER: PM. Use it in every API test:
 //   const t = await startTestServer();
 //   const { status, body } = await t.request('GET', '/api/stations');
 //   await t.close();
+//
+// Every call creates a new, empty database (voltflow_test_<number>) on the MySQL server from
+// your .env file, fills it with the demo data, and deletes it again in close(). Your own
+// development database (DB_NAME) is never touched.
 process.env.BCRYPT_ROUNDS = process.env.BCRYPT_ROUNDS || '4'; // fast hashing in tests
 
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import crypto from 'node:crypto';
 
 const { createApp } = await import('../../app.js');
 const { DEMO_ACCOUNTS } = await import('../../db/seed.js');
+const { dbSettings } = await import('../../config.js');
+const { DbService } = await import('../../dbService.js');
 
 export { DEMO_ACCOUNTS };
 
-export async function startTestServer({ dir } = {}) {
-  const folder = dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'voltflow-test-'));
-  const dbPath = path.join(folder, 'test.db');
+/** Settings for a brand-new test database with a unique name. */
+export function testDatabaseSettings() {
+  const suffix = `${process.pid}_${crypto.randomBytes(4).toString('hex')}`;
+  return { ...dbSettings, database: `voltflow_test_${suffix}` };
+}
+
+export async function startTestServer() {
+  const database = testDatabaseSettings();
   let ctx;
   let server;
   let base;
 
   async function boot() {
-    ctx = await createApp({ dbPath, jwtSecret: 'test-secret' });
+    ctx = await createApp({ database, jwtSecret: 'test-secret' });
     server = await new Promise((resolve) => {
       const s = ctx.app.listen(0, '127.0.0.1', () => resolve(s));
     });
@@ -40,8 +49,7 @@ export async function startTestServer({ dir } = {}) {
     get db() {
       return ctx.db;
     },
-    dir: folder,
-    dbPath,
+    database,
     /** Returns { status, body }. `token` adds the Authorization header. */
     async request(method, url, { token, body } = {}) {
       const response = await fetch(base + url, {
@@ -63,14 +71,15 @@ export async function startTestServer({ dir } = {}) {
     },
     loginAdmin: () => api.login(DEMO_ACCOUNTS.admin.email, DEMO_ACCOUNTS.admin.password),
     loginCustomer: (account = DEMO_ACCOUNTS.customer) => api.login(account.email, account.password),
-    /** Stop the server and reopen it on the same database file (simulates a restart). */
+    /** Stop the server and start it again on the same MySQL database (simulates a restart). */
     async restart() {
       await shutdown();
       await boot();
     },
-    async close({ keepFiles = false } = {}) {
+    /** Stop the server and delete its test database. */
+    async close() {
       await shutdown();
-      if (!keepFiles) fs.rmSync(folder, { recursive: true, force: true });
+      await DbService.dropDatabase(database);
     },
   };
   return api;

@@ -58,7 +58,7 @@ router.post('/login', async (req, res) => {
   const attemptKey = loginAttemptKey(req, email);
   const now = Date.now();
   assertNotRateLimited(attemptKey, now);
-  const user = findUserByEmail(req.db, email);
+  const user = await findUserByEmail(req.db, email);
   const passwordOk = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
   if (!user || !passwordOk) {
     if (recordFailedLogin(attemptKey, now)) {
@@ -72,7 +72,7 @@ router.post('/login', async (req, res) => {
   res.json({ token, user: toPublicUser(user) });
 });
 
-router.get('/me', requireAuth, (req, res) => {
+router.get('/me', requireAuth, async (req, res) => {
   res.json({ user: req.user });
 });
 
