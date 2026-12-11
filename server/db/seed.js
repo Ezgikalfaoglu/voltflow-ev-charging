@@ -172,6 +172,17 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
     await addReservation(userIds.elif, hub1, at(1, '16:00'), at(1, '17:00'), 'cancelled'); // frees a slot
     const cancelledAyse = await addReservation(userIds.ayse, await byName(1, 'A1'), at(1, '12:00'), at(1, '13:00'), 'cancelled');
 
+    // Every booking made in the app gets a 'scheduled' charging session (createReservation.js),
+    // so the seeded upcoming bookings get one too: otherwise "Start charging" never appears for them.
+    // A cancelled booking's session is cancelled as well, as when a customer cancels.
+    await tx.run(
+      `INSERT INTO charging_sessions (reservation_id, status)
+       SELECT r.id, CASE WHEN r.status = 'cancelled' THEN 'cancelled' ELSE 'scheduled' END
+         FROM reservations r
+        WHERE r.status IN ('confirmed', 'cancelled')
+          AND NOT EXISTS (SELECT 1 FROM charging_sessions cs WHERE cs.reservation_id = r.id)`
+    );
+
     // ---- admin availability block -------------------------------------------------------
     await tx.run('INSERT INTO availability_blocks (charger_id, start_time, end_time, reason, created_by) VALUES (?, ?, ?, ?, ?)', [
       hubB1.id, at(1, '13:00'), at(1, '15:00'), 'Scheduled maintenance', userIds.admin,
