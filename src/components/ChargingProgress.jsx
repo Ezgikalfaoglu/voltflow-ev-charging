@@ -46,7 +46,6 @@ export default function ChargingProgress({ status, progressPct = 0, energyKwh = 
       <div>
         <div className="row">
           <StatusBadge status={status} />
-          <span className="sim-chip">Simulation</span>
         </div>
         {(stationName || chargerLabel) && (
           <h2 style={{ marginTop: 'var(--space-3)' }}>
@@ -78,9 +77,6 @@ export default function ChargingProgress({ status, progressPct = 0, energyKwh = 
             </div>
           )}
         </div>
-        <p className="charge__note">
-          Simulated session for demonstration. No vehicle or charger hardware is connected, and all values shown are estimates.
-        </p>
       </div>
     </section>
   );

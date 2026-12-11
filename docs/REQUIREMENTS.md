@@ -38,7 +38,7 @@ Source: CENG 475 Projects Fall (Project 4) and the project evaluation form. Stat
 | NFR-03 | Safe persistent storage | MySQL (InnoDB) with foreign keys, UNIQUE and CHECK constraints, a transaction per change, serialised writes, tests in `database.test.js` and `persistence.test.js` |
 | NFR-04 | Security | bcrypt, JWT, parameterised SQL, server-side validation, role middleware, no secrets in git |
 | NFR-05 | Accessibility and usability | Labels, focus, keyboard, responsive layout, empty/loading/error states |
-| NFR-06 | Honesty | `StarterNotice`, 501 responses, "Simulation" label, no fake e-mail or push claims |
+| NFR-06 | Honesty | Notifications are in-app only, the UI never claims an e-mail or push message was sent; no payment is taken |
 | NFR-07 | Maintainability | Feature folders, route registry, ownership file and check, comments with owner and TODO list |
 
 ## Mapping to the evaluation form (100 points)

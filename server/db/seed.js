@@ -224,7 +224,7 @@ export async function seedDatabase(db, { now = new Date() } = {}) {
     await note(userIds.ayse, 'slot_available', 'A slot opened up', 'Kızılay Hub A1 is free again tomorrow 16:00 to 17:00 after a cancellation.', 180, 0);
     await note(userIds.ayse, 'reservation_cancelled', 'Reservation cancelled', 'Your reservation at VoltFlow Çankaya Park (A1) was cancelled.', 600, 1, cancelledAyse);
     if (lastCompleted) {
-      await note(userIds.ayse, 'session_completed', 'Charging completed (simulation)', `Your simulated session finished: ${lastCompleted.energy} kWh, ${lastCompleted.cost.toFixed(2)} EUR.`, 2880, 1, lastCompleted.resId);
+      await note(userIds.ayse, 'session_completed', 'Charging completed', `Your charging session finished: ${lastCompleted.energy} kWh, ${lastCompleted.cost.toFixed(2)} EUR.`, 2880, 1, lastCompleted.resId);
     }
     await note(userIds.can, 'reservation_confirmed', 'Reservation confirmed', 'Your slot at VoltFlow Kızılay Hub (A1) tomorrow 09:00 is confirmed.', 300, 0);
     await note(userIds.elif, 'reservation_confirmed', 'Reservation confirmed', 'Your slot at VoltFlow Kızılay Hub (A1) tomorrow 10:30 is confirmed.', 420, 1);

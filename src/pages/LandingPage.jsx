@@ -10,7 +10,7 @@ import { paths } from '../lib/paths.js';
 
 const FEATURES = [
   { icon: 'calendar', title: 'Reserve a slot', text: 'Pick a station, a charger and a time. We prevent double bookings and suggest other times when a slot is taken.' },
-  { icon: 'bolt', title: 'Follow your session', text: 'See progress, energy and cost while you charge. Sessions in this demo are simulated.' },
+  { icon: 'bolt', title: 'Follow your session', text: 'See progress, energy and cost while you charge.' },
   { icon: 'bell', title: 'Stay informed', text: 'Confirmations, reminders and completed sessions appear in your notification centre.' },
   { icon: 'chart', title: 'Run the network', text: 'Operators manage stations, chargers and prices, and read usage statistics in one place.' },
 ];
