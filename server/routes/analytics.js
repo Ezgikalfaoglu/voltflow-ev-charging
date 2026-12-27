@@ -28,7 +28,7 @@ router.get('/usage', async (req, res) => {
   if (!DATE.test(from)) errors.from = 'Use the format YYYY-MM-DD.';
   if (!DATE.test(to)) errors.to = 'Use the format YYYY-MM-DD.';
   assertValid(errors);
-  if (from > to) throw badRequest('The start date must be before the end date.', { from: 'Must be before the end date.' });
+  if (from > to) throw badRequest('The start date cannot be later than the end date.', { from: 'The start date cannot be later than the end date.' });
   if (addDays(from, MAX_DAYS - 1) < to) {
     throw badRequest(`Choose at most ${MAX_DAYS} days.`, { to: `At most ${MAX_DAYS} days after the start date.` });
   }
