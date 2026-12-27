@@ -201,6 +201,50 @@ test('price changes after the session started do not change its cost (price snap
   assert.equal(body.cost, 9.9);
 });
 
+test('admin price changes during a running session do not change what the session is billed', async (context) => {
+  useSessionClock(context);
+  const token = await t.loginCustomer();
+  const admin = await t.loginAdmin();
+  const { id, chargerId } = await makeScheduledSession();
+  const { station_id: stationId } = await t.db.get('SELECT station_id FROM chargers WHERE id = ?', [chargerId]);
+  const pricesBefore = await t.db.all('SELECT id, price_per_kwh FROM chargers WHERE station_id = ?', [stationId]);
+  context.after(() => t.db.write(async (tx) => {
+    for (const row of pricesBefore) await tx.run('UPDATE chargers SET price_per_kwh = ? WHERE id = ?', [row.price_per_kwh, row.id]);
+  }));
+
+  const started = await start(id, token);
+  assert.equal(started.status, 200);
+  const snapshot = started.body.session.pricePerKwh;
+
+  // Both price screens of the admin, while the car is charging.
+  context.mock.timers.tick(4_000);
+  const one = await t.request('PUT', `/api/admin/pricing/${chargerId}`, { token: admin, body: { pricePerKwh: 0.99 } });
+  assert.equal(one.status, 200);
+  context.mock.timers.tick(4_000);
+  const all = await t.request('PUT', `/api/admin/pricing/station/${stationId}`, { token: admin, body: { pricePerKwh: 1.5 } });
+  assert.equal(all.status, 200);
+  context.mock.timers.tick(4_000);
+
+  const live = await progress(id, token);
+  assert.equal(live.body.status, 'charging');
+  assert.equal(live.body.cost, Math.round(live.body.energyKwh * snapshot * 100) / 100);
+
+  const stopped = await stop(id, token);
+  assert.equal(stopped.status, 200);
+  assert.equal(stopped.body.session.pricePerKwh, snapshot);
+  assert.equal(stopped.body.session.cost, Math.round(stopped.body.session.energyKwh * snapshot * 100) / 100);
+  const saved = await t.db.get('SELECT price_per_kwh, cost FROM charging_sessions WHERE id = ?', [id]);
+  assert.equal(saved.price_per_kwh, snapshot);
+  assert.equal(saved.cost, stopped.body.session.cost);
+
+  // A session that starts after the change pays the new price.
+  const next = await makeScheduledSession({ chargerLabel: 'A2' });
+  const nextStarted = await start(next.id, token);
+  assert.equal(nextStarted.status, 200);
+  assert.equal(nextStarted.body.session.pricePerKwh, 1.5);
+  await stop(next.id, token);
+});
+
 test('only the owner can start, stop or request progress for a charging session', async (context) => {
   useSessionClock(context);
   const owner = await t.loginCustomer();
