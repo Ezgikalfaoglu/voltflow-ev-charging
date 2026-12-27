@@ -29,3 +29,15 @@ test('validateForm collects one message per invalid field', () => {
   assert.equal(hasErrors(errors), true);
   assert.equal(hasErrors({}), false);
 });
+
+test('validator messages match the server messages', () => {
+  const password = 'Use at least 8 characters, including a letter and a number.';
+  assert.equal(passwordError('abc'), password);
+  assert.equal(passwordError('abcdefgh'), password);
+  assert.equal(passwordError('12345678'), password);
+  const name = 'Enter a name between 2 and 80 characters.';
+  assert.equal(nameError('a'), name);
+  assert.equal(nameError('a'.repeat(81)), name);
+  assert.equal(nameError('a'.repeat(80)), '');
+  assert.equal(emailError('test@'), 'Enter a valid e-mail address.');
+});

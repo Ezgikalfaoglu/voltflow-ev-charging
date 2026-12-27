@@ -8,21 +8,23 @@ export const requiredError = (value, label = 'This field') =>
 
 export function emailError(value) {
   if (requiredError(value)) return 'E-mail address is required.';
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value).trim()) ? '' : 'Enter a valid e-mail address, for example name@example.com.';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value).trim()) ? '' : 'Enter a valid e-mail address.';
 }
 
 export function passwordError(value) {
   const text = String(value ?? '');
   if (!text) return 'Password is required.';
-  if (text.length < PASSWORD_MIN_LENGTH) return `Use at least ${PASSWORD_MIN_LENGTH} characters.`;
-  if (!/[a-z]/i.test(text) || !/\d/.test(text)) return 'Use letters and at least one number.';
+  // Same rule and same message as the server (server/routes/auth.js), so both sides say the same.
+  if (text.length < PASSWORD_MIN_LENGTH || !/[a-z]/i.test(text) || !/\d/.test(text)) {
+    return `Use at least ${PASSWORD_MIN_LENGTH} characters, including a letter and a number.`;
+  }
   return '';
 }
 
 export function nameError(value) {
   const text = String(value ?? '').trim();
   if (!text) return 'Name is required.';
-  return text.length < 2 ? 'Name must have at least 2 characters.' : '';
+  return text.length < 2 || text.length > 80 ? 'Enter a name between 2 and 80 characters.' : '';
 }
 
 /**
