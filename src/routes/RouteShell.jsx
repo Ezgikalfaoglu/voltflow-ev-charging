@@ -8,12 +8,12 @@ import { useAuth } from '../context/AuthContext.jsx';
 import AppLayout from '../layouts/AppLayout.jsx';
 import AuthLayout from '../layouts/AuthLayout.jsx';
 import PublicLayout from '../layouts/PublicLayout.jsx';
-import { homePathFor, paths } from '../lib/paths.js';
+import { afterLoginPath, paths } from '../lib/paths.js';
 
 const LAYOUTS = { public: PublicLayout, auth: AuthLayout, app: AppLayout };
 
 export default function RouteShell({ route }) {
-  const { user, loading } = useAuth();
+  const { user, loading, signedOut } = useAuth();
   const location = useLocation();
 
   useEffect(() => {
@@ -22,11 +22,15 @@ export default function RouteShell({ route }) {
 
   if (loading) return <LoadingState label="Checking your session..." />;
 
-  if (route.access === 'guest' && user) return <Navigate to={homePathFor(user)} replace />;
+  // Signed in on the login or register page: go to the page asked for before login (if the role
+  // may open it), otherwise home. React Router draws page changes as low-priority transitions, so
+  // this runs before LoginPage's own navigate() lands; both must therefore pick the same target.
+  if (route.access === 'guest' && user) return <Navigate to={afterLoginPath(user, location.state?.from)} replace />;
 
   if (['user', 'customer', 'admin'].includes(route.access)) {
-    // Not signed in: go to the login page and come back afterwards.
-    if (!user) return <Navigate to={paths.login} replace state={{ from: location.pathname + location.search }} />;
+    // Not signed in: go to the login page and come back afterwards. Not after signing out: the
+    // page the user left must not be reopened for the next person who signs in.
+    if (!user) return <Navigate to={paths.login} replace state={signedOut ? undefined : { from: location.pathname + location.search }} />;
     // Signed in with the wrong role.
     if (route.access !== 'user' && user.role !== route.access) return <Navigate to={paths.unauthorized} replace />;
   }

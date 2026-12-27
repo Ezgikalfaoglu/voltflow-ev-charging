@@ -39,3 +39,20 @@ export const paths = {
 
 /** Where a user lands after signing in. */
 export const homePathFor = (user) => (user?.role === 'admin' ? paths.admin.dashboard : paths.dashboard);
+
+// Pages every signed-in user may open, whatever the role.
+const SHARED_PAGES = [paths.notifications, paths.profile];
+
+/**
+ * Where to go right after signing in. `from` is the page the user asked for before the login page
+ * (RouteShell stores it). It is used only when the user's role may open it; otherwise, and when
+ * there is none, the user's home page. Admin pages live under /admin/, customer pages under /app/.
+ */
+export function afterLoginPath(user, from) {
+  const home = homePathFor(user);
+  if (typeof from !== 'string' || !from.startsWith('/') || from.startsWith('//')) return home;
+  const pathname = from.split(/[?#]/)[0];
+  if (SHARED_PAGES.includes(pathname)) return from;
+  const area = user?.role === 'admin' ? '/admin/' : '/app/';
+  return pathname.startsWith(area) ? from : home;
+}
