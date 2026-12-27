@@ -78,6 +78,7 @@ test('GET /api/admin/analytics/usage returns usage per station and charger for a
   // Bad ranges are refused.
   const backwards = await t.request('GET', `/api/admin/analytics/usage?from=${to}&to=${from}`, { token: admin });
   assert.equal(backwards.status, 400);
+  assert.equal(backwards.body.error.details.from, 'The start date cannot be later than the end date.');
   const tooLong = await t.request('GET', '/api/admin/analytics/usage?from=2020-01-01&to=2026-01-01', { token: admin });
   assert.equal(tooLong.status, 400);
   const badDate = await t.request('GET', '/api/admin/analytics/usage?from=yesterday', { token: admin });

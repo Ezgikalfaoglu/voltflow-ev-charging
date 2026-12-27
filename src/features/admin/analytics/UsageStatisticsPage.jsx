@@ -16,6 +16,7 @@ import { api, qs } from '../../../lib/api.js';
 import { formatKwh, formatMoney } from '../../../lib/format.js';
 import { addDays, todayLocal } from '../../../../shared/time.js';
 import { downloadCsv, toCsv } from './usageCsv.js';
+import { rangeError } from './usageRange.js';
 
 const STATION_COLUMNS = [
   { key: 'name', header: 'Station', sortable: true },
@@ -43,7 +44,12 @@ const CSV_COLUMNS = [
 
 export default function UsageStatisticsPage() {
   const [range, setRange] = useState(() => ({ from: addDays(todayLocal(), -29), to: todayLocal() }));
-  const { data, error, loading, reload } = useAsync(() => api.get(`/admin/analytics/usage${qs(range)}`), [range.from, range.to]);
+  // A start date after the end date is refused here with a message, and no request is sent (SS-02).
+  const fromError = rangeError(range);
+  const { data, error, loading, reload } = useAsync(
+    () => (fromError ? Promise.resolve(null) : api.get(`/admin/analytics/usage${qs(range)}`)),
+    [range.from, range.to]
+  );
 
   const changeRange = (event) => {
     const { name, value } = event.target;
@@ -70,10 +76,10 @@ export default function UsageStatisticsPage() {
         }
       />
       <div className="filters">
-        <Input label="From" name="from" type="date" value={range.from} max={range.to} onChange={changeRange} />
-        <Input label="To" name="to" type="date" value={range.to} min={range.from} onChange={changeRange} />
+        <Input label="From" name="from" type="date" value={range.from} onChange={changeRange} error={fromError} />
+        <Input label="To" name="to" type="date" value={range.to} onChange={changeRange} />
       </div>
-      {loading && <LoadingState label="Loading statistics..." />}
+      {loading && !fromError && <LoadingState label="Loading statistics..." />}
       {error && <ErrorState error={error} onRetry={reload} />}
       {data && (
         <>
