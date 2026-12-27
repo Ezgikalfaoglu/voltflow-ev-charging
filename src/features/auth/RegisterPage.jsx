@@ -63,7 +63,7 @@ export default function RegisterPage() {
         {formError && <div className="form-error" role="alert"><Icon name="alert" size={18} />{formError}</div>}
         <Input label="Full name" name="name" autoComplete="name" value={values.name} onChange={handleChange} error={errors.name} required />
         <Input label="E-mail" name="email" type="email" autoComplete="email" value={values.email} onChange={handleChange} error={errors.email} required />
-        <Input label="Password" name="password" type="password" autoComplete="new-password" value={values.password} onChange={handleChange} error={errors.password} hint="At least 8 characters, with letters and a number." required />
+        <Input label="Password" name="password" type="password" autoComplete="new-password" value={values.password} onChange={handleChange} error={errors.password} hint="At least 8 characters, including a letter and a number." required />
         <Input label="Confirm password" name="confirm" type="password" autoComplete="new-password" value={values.confirm} onChange={handleChange} error={errors.confirm} required />
         <Button type="submit" variant="primary" size="lg" block loading={busy}>
           Create account
