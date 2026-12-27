@@ -117,7 +117,7 @@ export default function LandingPage() {
               <p>Sign in to see live availability and reserve a slot.</p>
             </div>
             <div className="grid grid--auto">
-              {stations.slice(0, 3).map((station) => (
+              {stations.map((station) => (
                 <StationCard key={station.id} station={station} to={paths.login} />
               ))}
             </div>
